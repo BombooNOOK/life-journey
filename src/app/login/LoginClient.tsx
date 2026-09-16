@@ -36,7 +36,9 @@ import {
   createEmailVerificationController,
   EMAIL_VERIFICATION_PENDING_SESSION_KEY,
   EMAIL_VERIFICATION_RESEND_COOLDOWN_MS,
+  shouldSkipVerifiedAuthCompletion,
 } from "@/lib/auth/emailVerificationFlow";
+import { shouldRestoreEmailVerificationPendingUi } from "@/lib/onboarding/firstVisitWizard/emailVerificationAdmission";
 import { mobileReadable } from "@/lib/auth/mobileReadableStyles";
 import { getPasswordResetSentNotice } from "@/lib/auth/passwordResetCopy";
 import { sendLjEmailVerification } from "@/lib/auth/sendEmailVerificationSafe";
@@ -284,7 +286,13 @@ export function LoginClient({
     ? firstVisitPostRegisterDestination()
     : "/orders";
   const cookieLoggedIn = isLjLoggedInOnClient();
-  const isAlreadySignedIn = (Boolean(user) || cookieLoggedIn) && !oauthReturnHandoffUi;
+  const awaitingFirstVisitVerification =
+    (isFirstVisitRegisterFlow || isFirstVisitEmbedded) &&
+    shouldSkipVerifiedAuthCompletion(user);
+  const isAlreadySignedIn =
+    (Boolean(user) || cookieLoggedIn) &&
+    !oauthReturnHandoffUi &&
+    !awaitingFirstVisitVerification;
 
   const showGoogleReturnBanner =
     !authLoading &&
@@ -343,6 +351,11 @@ export function LoginClient({
     if (typeof window === "undefined") return;
     if (window.location.pathname !== "/login") return;
     if (!readFirstVisitFromRegisterFlag()) return;
+    // Unverified password must stay on verification pending — never resident-card.
+    if (shouldSkipVerifiedAuthCompletion(user ?? auth()?.currentUser ?? null)) {
+      registerNavLock.current = false;
+      return;
+    }
 
     registerNavLock.current = true;
     const dest = firstVisitPostRegisterDestination();
@@ -355,8 +368,16 @@ export function LoginClient({
         if (typeof auth.authStateReady === "function") {
           await auth.authStateReady();
         }
+        if (shouldSkipVerifiedAuthCompletion(auth.currentUser)) {
+          registerNavLock.current = false;
+          return;
+        }
         const deadline = Date.now() + 15_000;
         while (Date.now() < deadline && !cancelled) {
+          if (shouldSkipVerifiedAuthCompletion(auth.currentUser)) {
+            registerNavLock.current = false;
+            return;
+          }
           const signedEmail = user?.email?.trim() || auth.currentUser?.email?.trim();
           if (signedEmail || isLjLoggedInOnClient()) {
             await new Promise((resolve) => setTimeout(resolve, FIRST_VISIT_POST_REGISTER_SETTLE_MS));
@@ -764,20 +785,30 @@ export function LoginClient({
     }
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (emailVerificationPending || registrationComplete || authLoading) return;
     if (typeof window === "undefined") return;
-    if (sessionStorage.getItem(EMAIL_VERIFICATION_PENDING_SESSION_KEY) !== "1") return;
-    if (!user || user.emailVerified) {
-      if (user?.emailVerified) {
-        sessionStorage.removeItem(EMAIL_VERIFICATION_PENDING_SESSION_KEY);
-      }
+    if (user?.emailVerified) {
+      sessionStorage.removeItem(EMAIL_VERIFICATION_PENDING_SESSION_KEY);
       return;
     }
-    // Only restore pending UI for the signup-verification handoff flag.
+    const isFirstVisitSurface = isFirstVisitRegisterFlow || isFirstVisitEmbedded;
+    const sessionPendingFlag =
+      sessionStorage.getItem(EMAIL_VERIFICATION_PENDING_SESSION_KEY) === "1";
+    if (
+      !shouldRestoreEmailVerificationPendingUi({
+        authLoading,
+        user,
+        isFirstVisitSurface,
+        sessionPendingFlag,
+      })
+    ) {
+      return;
+    }
+    // Restore from Firebase user and/or signup handoff flag (not sessionStorage alone).
     setEmailVerificationPending({
       welcomeEmailSent: false,
-      isFirstVisit: isFirstVisitRegisterFlow || isFirstVisitEmbedded,
+      isFirstVisit: isFirstVisitSurface,
       phase: "sent",
       errorMessage: null,
     });
@@ -917,6 +948,7 @@ export function LoginClient({
 
   if (
     isFirstVisitRegisterFlow &&
+    !awaitingFirstVisitVerification &&
     (fullPagePostLoginPending ||
       oauthReturnHandoffUi ||
       readFirstVisitFromRegisterFlag() ||

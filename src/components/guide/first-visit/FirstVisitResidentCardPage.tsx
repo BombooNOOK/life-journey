@@ -14,6 +14,10 @@ import { OwlLoadingPanel } from "@/components/ui/OwlLoadingPanel";
 import { pinFirstVisitRegistrationHistory } from "@/hooks/useBlockBrowserBack";
 import { getFirebaseAuth, waitForFirebaseAuthPersistence } from "@/lib/firebase/client";
 import type { ForestResidentCardData } from "@/lib/forestResident/forestResidentNumber";
+import {
+  resolveResidentCardAdmission,
+  shouldAutoPostForestResidentCard,
+} from "@/lib/onboarding/firstVisitWizard/emailVerificationAdmission";
 import { FIRST_VISIT_ROUTES } from "@/lib/onboarding/firstVisitWizard/routes";
 import {
   FIRST_VISIT_RESIDENT_CARD_LOADING_HINT,
@@ -47,6 +51,14 @@ export function FirstVisitResidentCardPage() {
   const [viewPhase, setViewPhase] = useState<ViewPhase>(() =>
     readFirstVisitResidentCardVideoDoneFlag() ? "card" : "video",
   );
+
+  const admission = resolveResidentCardAdmission({
+    authLoading,
+    authSettling,
+    user,
+    isLoggedIn,
+    hasRegisterHandoff: hasRegisterHandoff(),
+  });
 
   useEffect(() => {
     if (hasRegisterHandoff()) {
@@ -105,14 +117,25 @@ export function FirstVisitResidentCardPage() {
   }, [isLoggedIn]);
 
   useEffect(() => {
-    if (authLoading || isLoggedIn || authSettling) return;
-    if (hasRegisterHandoff()) return;
-
-    router.replace(buildLoginHref(FIRST_VISIT_ROUTES.residentCard, "register"));
-  }, [authLoading, authSettling, isLoggedIn, router]);
+    if (admission === "block_unverified_password") {
+      router.replace(FIRST_VISIT_ROUTES.register);
+      return;
+    }
+    if (admission === "redirect_login") {
+      router.replace(buildLoginHref(FIRST_VISIT_ROUTES.residentCard, "register"));
+    }
+  }, [admission, router]);
 
   useEffect(() => {
-    if (authLoading || !isLoggedIn) return;
+    if (
+      !shouldAutoPostForestResidentCard({
+        authLoading,
+        user,
+        isLoggedIn,
+      })
+    ) {
+      return;
+    }
 
     let cancelled = false;
     void fetch("/api/viewer/forest-resident-card", {
@@ -136,7 +159,7 @@ export function FirstVisitResidentCardPage() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, isLoggedIn]);
+  }, [authLoading, isLoggedIn, user]);
 
   const handleVideoComplete = useCallback(() => {
     setFirstVisitResidentCardVideoDoneFlag();
@@ -147,6 +170,16 @@ export function FirstVisitResidentCardPage() {
     pinFirstVisitRegistrationHistory();
     replace(FIRST_VISIT_ROUTES.loghouseSign);
   }, [replace]);
+
+  if (admission === "block_unverified_password") {
+    return (
+      <OwlLoadingPanel
+        layout="page"
+        label="メール確認が必要です"
+        hint="確認が完了するまで住民登録には進めません。確認画面へ戻ります。"
+      />
+    );
+  }
 
   if (authTimedOut && !isLoggedIn) {
     return (
@@ -179,7 +212,12 @@ export function FirstVisitResidentCardPage() {
     );
   }
 
-  if (authLoading || authSettling || !isLoggedIn) {
+  if (
+    admission === "loading" ||
+    admission === "await_auth" ||
+    admission === "redirect_login" ||
+    !isLoggedIn
+  ) {
     return (
       <OwlLoadingPanel
         layout="page"
