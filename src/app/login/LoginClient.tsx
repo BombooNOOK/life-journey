@@ -39,6 +39,7 @@ import {
   shouldSkipVerifiedAuthCompletion,
 } from "@/lib/auth/emailVerificationFlow";
 import { shouldRestoreEmailVerificationPendingUi } from "@/lib/onboarding/firstVisitWizard/emailVerificationAdmission";
+import { emailVerificationPendingPhaseOnFirebaseRestore } from "@/lib/auth/emailVerificationPendingUi";
 import { mobileReadable } from "@/lib/auth/mobileReadableStyles";
 import { getPasswordResetSentNotice } from "@/lib/auth/passwordResetCopy";
 import { sendLjEmailVerification } from "@/lib/auth/sendEmailVerificationSafe";
@@ -249,9 +250,13 @@ export function LoginClient({
   const [emailVerificationPending, setEmailVerificationPending] = useState<{
     welcomeEmailSent: boolean;
     isFirstVisit: boolean;
-    phase: "sending" | "sent" | "checking" | "error";
+    phase: "sending" | "sent" | "checking" | "error" | "restored";
     errorMessage: string | null;
   } | null>(null);
+  /** Phase to resume after check when still pending — must not invent "sent". */
+  const verificationPhaseBeforeCheckRef = useRef<
+    "sending" | "sent" | "checking" | "error" | "restored" | null
+  >(null);
   const [resendAvailableAtMs, setResendAvailableAtMs] = useState(0);
   const [resendTick, setResendTick] = useState(0);
   /** iOS/Android の Google ポップアップ成功後にフルページ遷移する直前だけ表示 */
@@ -806,10 +811,11 @@ export function LoginClient({
       return;
     }
     // Restore from Firebase user and/or signup handoff flag (not sessionStorage alone).
+    // Never claim send success — this screen session has not confirmed a send.
     setEmailVerificationPending({
       welcomeEmailSent: false,
       isFirstVisit: isFirstVisitSurface,
-      phase: "sent",
+      phase: emailVerificationPendingPhaseOnFirebaseRestore(),
       errorMessage: null,
     });
   }, [
@@ -854,6 +860,7 @@ export function LoginClient({
       });
       return;
     }
+    verificationPhaseBeforeCheckRef.current = emailVerificationPending.phase;
     setEmailVerificationPending({
       ...emailVerificationPending,
       phase: "checking",
@@ -868,9 +875,13 @@ export function LoginClient({
       return;
     }
     if (result.status === "pending") {
+      const prior = verificationPhaseBeforeCheckRef.current;
+      // Still unverified: resume prior phase. Never invent "sent" after restore/error.
+      const resumePhase =
+        prior === "restored" || prior === "error" || prior === "sent" ? prior : "restored";
       setEmailVerificationPending({
         ...emailVerificationPending,
-        phase: "sent",
+        phase: resumePhase,
         errorMessage: null,
       });
       setNotice(

@@ -116,7 +116,7 @@ export function RegistrationCompletePanel({
 }
 
 type EmailVerificationPendingPanelProps = {
-  phase: "sending" | "sent" | "checking" | "error";
+  phase: "sending" | "sent" | "checking" | "error" | "restored";
   errorMessage?: string | null;
   resendDisabled: boolean;
   onCheck: () => void;
