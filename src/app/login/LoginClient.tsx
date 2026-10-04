@@ -38,8 +38,13 @@ import {
   EMAIL_VERIFICATION_RESEND_COOLDOWN_MS,
   shouldSkipVerifiedAuthCompletion,
 } from "@/lib/auth/emailVerificationFlow";
-import { shouldRestoreEmailVerificationPendingUi } from "@/lib/onboarding/firstVisitWizard/emailVerificationAdmission";
+import {
+  resolvePasswordSignInAdmission,
+  shouldRestoreEmailVerificationPendingUi,
+  shouldShowAlreadyLoggedInPanel,
+} from "@/lib/onboarding/firstVisitWizard/emailVerificationAdmission";
 import { emailVerificationPendingPhaseOnFirebaseRestore } from "@/lib/auth/emailVerificationPendingUi";
+import { runVerificationPendingLogout } from "@/lib/auth/verificationPendingLogout";
 import { mobileReadable } from "@/lib/auth/mobileReadableStyles";
 import { getPasswordResetSentNotice } from "@/lib/auth/passwordResetCopy";
 import { sendLjEmailVerification } from "@/lib/auth/sendEmailVerificationSafe";
@@ -236,7 +241,7 @@ export function LoginClient({
   appearance?: "default" | "firstVisitEmbedded";
 }) {
   const router = useRouter();
-  const { user, loading: authLoading } = useFirebaseAuth();
+  const { user, loading: authLoading, signOutUser } = useFirebaseAuth();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busyGoogle, setBusyGoogle] = useState(false);
@@ -253,6 +258,8 @@ export function LoginClient({
     phase: "sending" | "sent" | "checking" | "error" | "restored";
     errorMessage: string | null;
   } | null>(null);
+  const [pendingLogoutBusy, setPendingLogoutBusy] = useState(false);
+  const [pendingLogoutError, setPendingLogoutError] = useState<string | null>(null);
   /** Phase to resume after check when still pending — must not invent "sent". */
   const verificationPhaseBeforeCheckRef = useRef<
     "sending" | "sent" | "checking" | "error" | "restored" | null
@@ -294,10 +301,13 @@ export function LoginClient({
   const awaitingFirstVisitVerification =
     (isFirstVisitRegisterFlow || isFirstVisitEmbedded) &&
     shouldSkipVerifiedAuthCompletion(user);
-  const isAlreadySignedIn =
-    (Boolean(user) || cookieLoggedIn) &&
-    !oauthReturnHandoffUi &&
-    !awaitingFirstVisitVerification;
+  /** Any surface: unverified password must not see AlreadyLoggedIn → /orders. */
+  const isAlreadySignedIn = shouldShowAlreadyLoggedInPanel({
+    authLoading,
+    user,
+    hasSignedInSignal: Boolean(user) || cookieLoggedIn,
+    oauthReturnHandoffUi,
+  });
 
   const showGoogleReturnBanner =
     !authLoading &&
@@ -719,6 +729,19 @@ export function LoginClient({
         body: JSON.stringify({ email: cred.user.email ?? "" }),
         credentials: "same-origin",
       }).catch(() => {});
+      const signInAdmission = resolvePasswordSignInAdmission(cred.user);
+      if (signInAdmission.action === "show_verification_pending") {
+        // Do not navigateAfterLogin / product redirect. Do not auto-send verification.
+        // Phase restored: this login session has not confirmed a successful send.
+        setPendingLogoutError(null);
+        setEmailVerificationPending({
+          welcomeEmailSent: false,
+          isFirstVisit: isFirstVisitRegisterFlow || isFirstVisitEmbedded,
+          phase: signInAdmission.phase,
+          errorMessage: null,
+        });
+        return;
+      }
       if (browserWantsFullPagePostLoginNavigation()) {
         window.location.assign(new URL(returnTo, window.location.origin).toString());
       } else {
@@ -818,6 +841,7 @@ export function LoginClient({
       phase: emailVerificationPendingPhaseOnFirebaseRestore(),
       errorMessage: null,
     });
+    setPendingLogoutError(null);
   }, [
     authLoading,
     emailVerificationPending,
@@ -896,6 +920,25 @@ export function LoginClient({
     });
   }, [completeEmailVerificationPending, emailVerificationPending, user]);
 
+  const handleVerificationPendingLogout = useCallback(async () => {
+    if (pendingLogoutBusy) return;
+    setPendingLogoutBusy(true);
+    setPendingLogoutError(null);
+    const result = await runVerificationPendingLogout({
+      signOutUser,
+      clearPendingUi: () => setEmailVerificationPending(null),
+    });
+    setPendingLogoutBusy(false);
+    if (result === "ok") {
+      router.refresh();
+      return;
+    }
+    // Fail-closed: stay on pending; never product-redirect; do not claim signed-out.
+    setPendingLogoutError(
+      "ログアウトに失敗しました。しばらくしてからもう一度お試しください。",
+    );
+  }, [pendingLogoutBusy, router, signOutUser]);
+
   const handleEmailVerificationResend = useCallback(async () => {
     if (!emailVerificationPending) return;
     const current = auth()?.currentUser ?? user;
@@ -949,6 +992,11 @@ export function LoginClient({
         onResend={() => {
           void handleEmailVerificationResend();
         }}
+        onLogout={() => {
+          void handleVerificationPendingLogout();
+        }}
+        logoutDisabled={pendingLogoutBusy}
+        logoutErrorMessage={pendingLogoutError}
       />
     );
   }

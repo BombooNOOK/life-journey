@@ -77,8 +77,11 @@ export function shouldAutoPostForestResidentCard(input: {
 }
 
 /**
- * Restore verification-pending UI from Firebase user on first-visit surfaces,
- * without requiring sessionStorage alone.
+ * Restore verification-pending UI from Firebase user.
+ * Password + emailVerified=false restores on any /login surface (first-visit or
+ * normal), without requiring sessionStorage. Google/federated are unaffected.
+ * `sessionPendingFlag` / `isFirstVisitSurface` remain for call-site compatibility
+ * but are not required for unverified password restore.
  */
 export function shouldRestoreEmailVerificationPendingUi(input: {
   authLoading: boolean;
@@ -89,8 +92,40 @@ export function shouldRestoreEmailVerificationPendingUi(input: {
   if (input.authLoading) return false;
   if (!input.user) return false;
   if (input.user.emailVerified) return false;
-  if (input.isFirstVisitSurface && isUnverifiedPasswordUser(input.user)) {
-    return true;
+  // Authority: Firebase provider + emailVerified (not sessionStorage alone).
+  // isFirstVisitSurface / sessionPendingFlag kept for call-site compatibility.
+  return isUnverifiedPasswordUser(input.user);
+}
+
+export type PasswordSignInAdmission =
+  | { action: "complete_login" }
+  | { action: "show_verification_pending"; phase: "restored" };
+
+/**
+ * After password signIn success: unverified password must not complete login /
+ * navigate to product. Phase is always "restored" (no send claim this session).
+ */
+export function resolvePasswordSignInAdmission(
+  user: FirstVisitAuthUserLike,
+): PasswordSignInAdmission {
+  if (isUnverifiedPasswordUser(user)) {
+    return { action: "show_verification_pending", phase: "restored" };
   }
-  return input.sessionPendingFlag && isUnverifiedPasswordUser(input.user);
+  return { action: "complete_login" };
+}
+
+/** AlreadyLoggedInPanel / product CTA must not show for unverified password. */
+export function shouldShowAlreadyLoggedInPanel(input: {
+  authLoading: boolean;
+  user: FirstVisitAuthUserLike;
+  hasSignedInSignal: boolean;
+  oauthReturnHandoffUi: boolean;
+}): boolean {
+  if (input.oauthReturnHandoffUi) return false;
+  if (!input.hasSignedInSignal) return false;
+  // Known unverified password: never "すでに森のなかにいます" → /orders.
+  if (isUnverifiedPasswordUser(input.user)) return false;
+  // Cookie-only signed-in while auth still loading may show the panel until
+  // Firebase user resolves (existing verified UX). authLoading not gated here.
+  return true;
 }

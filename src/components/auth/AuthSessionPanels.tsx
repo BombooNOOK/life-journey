@@ -121,15 +121,22 @@ type EmailVerificationPendingPanelProps = {
   resendDisabled: boolean;
   onCheck: () => void;
   onResend: () => void;
+  /** Escape: existing safe logout flow (Firebase + legacy session). */
+  onLogout: () => void;
+  logoutDisabled?: boolean;
+  logoutErrorMessage?: string | null;
 };
 
-/** メール/パスワード新規登録後：Firebase emailVerified 待ち */
+/** メール/パスワード：Firebase emailVerified 待ち（signup / direct login） */
 export function EmailVerificationPendingPanel({
   phase,
   errorMessage,
   resendDisabled,
   onCheck,
   onResend,
+  onLogout,
+  logoutDisabled = false,
+  logoutErrorMessage = null,
 }: EmailVerificationPendingPanelProps) {
   const busy = phase === "sending" || phase === "checking";
   const ui = resolveEmailVerificationPendingUi({ phase, errorMessage });
@@ -154,6 +161,11 @@ export function EmailVerificationPendingPanel({
         {ui.alertMessage ? (
           <p className={`${mobileReadable.helper} text-red-700`} role="alert">
             {ui.alertMessage}
+          </p>
+        ) : null}
+        {logoutErrorMessage ? (
+          <p className={`${mobileReadable.helper} text-red-700`} role="alert">
+            {logoutErrorMessage}
           </p>
         ) : null}
       </div>
@@ -198,6 +210,14 @@ export function EmailVerificationPendingPanel({
             </button>
           </>
         )}
+        <button
+          type="button"
+          className={mobileReadable.buttonSecondary}
+          disabled={busy || logoutDisabled}
+          onClick={onLogout}
+        >
+          {FOREST_LEAVE_LABEL}
+        </button>
       </div>
     </div>
   );

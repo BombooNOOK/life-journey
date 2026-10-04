@@ -3,10 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
   isUnverifiedPasswordUser,
   resolveFirstVisitRegisterAdmission,
+  resolvePasswordSignInAdmission,
   resolveResidentCardAdmission,
   shouldAutoPostForestResidentCard,
   shouldRestoreEmailVerificationPendingUi,
+  shouldShowAlreadyLoggedInPanel,
 } from "@/lib/onboarding/firstVisitWizard/emailVerificationAdmission";
+import { emailVerificationPendingPhaseOnFirebaseRestore } from "@/lib/auth/emailVerificationPendingUi";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 function user(overrides: {
   emailVerified: boolean;
@@ -157,7 +162,7 @@ describe("emailVerificationAdmission", () => {
     ).toBe(true);
   });
 
-  it("signed-out shows register UI; sessionStorage-only restore needs password unverified", () => {
+  it("signed-out shows register UI; Google unverified never restores as password pending", () => {
     expect(
       resolveFirstVisitRegisterAdmission({
         authLoading: false,
@@ -168,11 +173,11 @@ describe("emailVerificationAdmission", () => {
     expect(
       shouldRestoreEmailVerificationPendingUi({
         authLoading: false,
-        user: user({ emailVerified: false }),
+        user: null,
         isFirstVisitSurface: false,
         sessionPendingFlag: true,
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       shouldRestoreEmailVerificationPendingUi({
         authLoading: false,
@@ -181,6 +186,139 @@ describe("emailVerificationAdmission", () => {
         sessionPendingFlag: true,
       }),
     ).toBe(false);
+  });
+
+  it("F: normal /login + unverified password + no sessionStorage flag → restore YES", () => {
+    expect(
+      shouldRestoreEmailVerificationPendingUi({
+        authLoading: false,
+        user: user({ emailVerified: false }),
+        isFirstVisitSurface: false,
+        sessionPendingFlag: false,
+      }),
+    ).toBe(true);
+  });
+
+  it("G: signed-out → pending restore NO", () => {
+    expect(
+      shouldRestoreEmailVerificationPendingUi({
+        authLoading: false,
+        user: null,
+        isFirstVisitSurface: false,
+        sessionPendingFlag: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("A/B/I: password signIn unverified → pending restored, no product complete", () => {
+    const admission = resolvePasswordSignInAdmission(
+      user({ emailVerified: false, providers: ["password"] }),
+    );
+    expect(admission).toEqual({
+      action: "show_verification_pending",
+      phase: "restored",
+    });
+    expect(admission.action === "show_verification_pending" && admission.phase).toBe(
+      "restored",
+    );
+    expect(emailVerificationPendingPhaseOnFirebaseRestore()).toBe("restored");
+    expect(emailVerificationPendingPhaseOnFirebaseRestore()).not.toBe("sent");
+  });
+
+  it("D: password signIn verified → complete_login", () => {
+    expect(
+      resolvePasswordSignInAdmission(user({ emailVerified: true, providers: ["password"] })),
+    ).toEqual({ action: "complete_login" });
+  });
+
+  it("E: Google/federated signIn → complete_login even if emailVerified=false", () => {
+    expect(
+      resolvePasswordSignInAdmission(
+        user({ emailVerified: false, providers: ["google.com"] }),
+      ),
+    ).toEqual({ action: "complete_login" });
+  });
+
+  it("C: unverified password → AlreadyLoggedInPanel NO", () => {
+    expect(
+      shouldShowAlreadyLoggedInPanel({
+        authLoading: false,
+        user: user({ emailVerified: false }),
+        hasSignedInSignal: true,
+        oauthReturnHandoffUi: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("verified / federated → AlreadyLoggedInPanel YES when signed-in signal", () => {
+    expect(
+      shouldShowAlreadyLoggedInPanel({
+        authLoading: false,
+        user: user({ emailVerified: true }),
+        hasSignedInSignal: true,
+        oauthReturnHandoffUi: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowAlreadyLoggedInPanel({
+        authLoading: false,
+        user: user({ emailVerified: false, providers: ["google.com"] }),
+        hasSignedInSignal: true,
+        oauthReturnHandoffUi: false,
+      }),
+    ).toBe(true);
+  });
+
+  it("auth loading / signed-out → AlreadyLoggedInPanel matches prior cookie UX", () => {
+    // Cookie-only while loading: still may show panel (verified path); unverified flips off once user resolves.
+    expect(
+      shouldShowAlreadyLoggedInPanel({
+        authLoading: true,
+        user: null,
+        hasSignedInSignal: true,
+        oauthReturnHandoffUi: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowAlreadyLoggedInPanel({
+        authLoading: false,
+        user: null,
+        hasSignedInSignal: false,
+        oauthReturnHandoffUi: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("H: restored phase helper never upgrades to sent", () => {
+    expect(emailVerificationPendingPhaseOnFirebaseRestore()).toBe("restored");
+  });
+
+  it("J: pending panel source exposes logout escape with FOREST_LEAVE_LABEL", () => {
+    const panelSrc = readFileSync(
+      join(process.cwd(), "src/components/auth/AuthSessionPanels.tsx"),
+      "utf8",
+    );
+    const pendingBlock = panelSrc.slice(
+      panelSrc.indexOf("export function EmailVerificationPendingPanel"),
+    );
+    expect(pendingBlock).toContain("onLogout");
+    expect(pendingBlock).toContain("FOREST_LEAVE_LABEL");
+    expect(pendingBlock).toContain("{FOREST_LEAVE_LABEL}");
+  });
+
+  it("A/I: LoginClient password signIn guards navigateAfterLogin for unverified", () => {
+    const src = readFileSync(join(process.cwd(), "src/app/login/LoginClient.tsx"), "utf8");
+    expect(src).toContain("resolvePasswordSignInAdmission");
+    expect(src).toContain('action === "show_verification_pending"');
+    expect(src).toContain("runVerificationPendingLogout");
+    // Unverified branch must set restored pending before any navigateAfterLogin in that path.
+    const signInIdx = src.indexOf("signInWithEmailAndPassword");
+    const admissionIdx = src.indexOf("resolvePasswordSignInAdmission", signInIdx);
+    const navigateIdx = src.indexOf("navigateAfterLogin(returnTo)", admissionIdx);
+    const pendingIdx = src.indexOf("show_verification_pending", admissionIdx);
+    expect(admissionIdx).toBeGreaterThan(signInIdx);
+    expect(pendingIdx).toBeGreaterThan(admissionIdx);
+    expect(navigateIdx).toBeGreaterThan(pendingIdx);
   });
 
   /**
@@ -231,6 +369,13 @@ describe("emailVerificationAdmission", () => {
         sessionPendingFlag: false,
       }),
       isUnverifiedPasswordUser(firebaseLikeUser),
+      resolvePasswordSignInAdmission(firebaseLikeUser),
+      shouldShowAlreadyLoggedInPanel({
+        authLoading: false,
+        user: firebaseLikeUser,
+        hasSignedInSignal: true,
+        oauthReturnHandoffUi: false,
+      }),
     ];
 
     const allowedDecisions = new Set<unknown>([
@@ -247,6 +392,21 @@ describe("emailVerificationAdmission", () => {
     ]);
 
     for (const result of results) {
+      if (typeof result === "object" && result !== null) {
+        const serialized = JSON.stringify(result) ?? "";
+        for (const secret of Object.values(secrets)) {
+          expect(serialized).not.toContain(secret);
+        }
+        expect(serialized).not.toMatch(/@/);
+        expect(
+          result &&
+            typeof result === "object" &&
+            "action" in result &&
+            (result.action === "complete_login" ||
+              result.action === "show_verification_pending"),
+        ).toBe(true);
+        continue;
+      }
       expect(allowedDecisions.has(result)).toBe(true);
       const serialized = JSON.stringify(result) ?? "";
       for (const secret of Object.values(secrets)) {
@@ -261,5 +421,10 @@ describe("emailVerificationAdmission", () => {
     expect(results[2]).toBe(false);
     expect(results[3]).toBe(true);
     expect(results[4]).toBe(true);
+    expect(results[5]).toEqual({
+      action: "show_verification_pending",
+      phase: "restored",
+    });
+    expect(results[6]).toBe(false);
   });
 });
