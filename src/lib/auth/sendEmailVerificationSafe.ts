@@ -13,34 +13,16 @@ export function getEmailVerificationActionCodeSettings(): ActionCodeSettings | u
   };
 }
 
-function isContinueUriError(e: unknown): boolean {
-  const raw =
-    e instanceof Error
-      ? e.message
-      : typeof e === "object" && e !== null && "code" in e
-        ? String((e as { code: unknown }).code)
-        : String(e);
-  return (
-    raw.includes("invalid-continue-uri") ||
-    raw.includes("unauthorized-continue-uri") ||
-    raw.includes("auth/unauthorized-domain")
-  );
-}
-
-/** メール確認リンク送信（戻り先 URL エラー時は設定なしで再試行） */
+/**
+ * メール確認リンク送信。
+ * 1 helper 呼び出しにつき Firebase sendEmailVerification は最大 1 回。
+ * continue-uri 系エラーでも settings なしでの自動再送はしない。
+ */
 export async function sendLjEmailVerification(user: User): Promise<void> {
   const actionCodeSettings = getEmailVerificationActionCodeSettings();
-  try {
-    if (actionCodeSettings) {
-      await sendEmailVerification(user, actionCodeSettings);
-      return;
-    }
-    await sendEmailVerification(user);
-  } catch (e) {
-    if (actionCodeSettings && isContinueUriError(e)) {
-      await sendEmailVerification(user);
-      return;
-    }
-    throw e;
+  if (actionCodeSettings) {
+    await sendEmailVerification(user, actionCodeSettings);
+    return;
   }
+  await sendEmailVerification(user);
 }
