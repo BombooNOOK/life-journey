@@ -311,14 +311,22 @@ describe("emailVerificationAdmission", () => {
     expect(src).toContain("resolvePasswordSignInAdmission");
     expect(src).toContain('action === "show_verification_pending"');
     expect(src).toContain("runVerificationPendingLogout");
+    expect(src).toContain("ensureVerifiedSessionBeforeProductNavigation");
     // Unverified branch must set restored pending before any navigateAfterLogin in that path.
     const signInIdx = src.indexOf("signInWithEmailAndPassword");
     const admissionIdx = src.indexOf("resolvePasswordSignInAdmission", signInIdx);
     const navigateIdx = src.indexOf("navigateAfterLogin(returnTo)", admissionIdx);
     const pendingIdx = src.indexOf("show_verification_pending", admissionIdx);
+    const sessionGateIdx = src.indexOf(
+      "ensureVerifiedSessionBeforeProductNavigation(cred.user)",
+      admissionIdx,
+    );
     expect(admissionIdx).toBeGreaterThan(signInIdx);
     expect(pendingIdx).toBeGreaterThan(admissionIdx);
     expect(navigateIdx).toBeGreaterThan(pendingIdx);
+    // MISSION 01-A: verified-session gate sits after pending branch, before navigate.
+    expect(sessionGateIdx).toBeGreaterThan(pendingIdx);
+    expect(navigateIdx).toBeGreaterThan(sessionGateIdx);
   });
 
   /**

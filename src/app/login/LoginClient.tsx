@@ -39,6 +39,10 @@ import {
   shouldSkipVerifiedAuthCompletion,
 } from "@/lib/auth/emailVerificationFlow";
 import {
+  ensureVerifiedSessionBeforeProductNavigation,
+  VERIFIED_SESSION_SYNC_FAILED_MESSAGE,
+} from "@/lib/auth/ensureVerifiedSessionBeforeProductNav";
+import {
   resolvePasswordSignInAdmission,
   shouldRestoreEmailVerificationPendingUi,
   shouldShowAlreadyLoggedInPanel,
@@ -395,6 +399,13 @@ export function LoginClient({
           }
           const signedEmail = user?.email?.trim() || auth.currentUser?.email?.trim();
           if (signedEmail || isLjLoggedInOnClient()) {
+            const sessionGate = await ensureVerifiedSessionBeforeProductNavigation(
+              auth.currentUser ?? user,
+            );
+            if (!sessionGate.ok) {
+              registerNavLock.current = false;
+              return;
+            }
             await new Promise((resolve) => setTimeout(resolve, FIRST_VISIT_POST_REGISTER_SETTLE_MS));
             if (!cancelled) {
               window.location.replace(new URL(dest, window.location.origin).toString());
@@ -433,6 +444,14 @@ export function LoginClient({
         body: JSON.stringify({ email: input.email ?? "" }),
         credentials: "same-origin",
       }).catch(() => {});
+      const firebaseUser = auth()?.currentUser ?? user;
+      const sessionGate = await ensureVerifiedSessionBeforeProductNavigation(firebaseUser);
+      if (!sessionGate.ok) {
+        oauthReturnNavLock.current = false;
+        setFullPagePostLoginPending(false);
+        setError(VERIFIED_SESSION_SYNC_FAILED_MESSAGE);
+        return;
+      }
       if (input.isNewGoogleUser && isFirstVisitLoghouseReturnTo(returnTo)) {
         beginFirstVisitRegisterHandoff();
         setFirstVisitWelcomeEmailSentFlag(false);
@@ -453,7 +472,7 @@ export function LoginClient({
       }
       navigateAfterLogin(destination);
     },
-    [navigateAfterLogin, returnTo],
+    [navigateAfterLogin, returnTo, user],
   );
 
   /** Google リダイレクト戻り：React の user 反映が遅れても currentUser が立っていれば進める */
@@ -742,6 +761,13 @@ export function LoginClient({
         });
         return;
       }
+      // MISSION 01-A: when verified-auth client sync is ON, wait for lj_session
+      // before product navigation. Flag OFF keeps legacy immediate navigate.
+      const sessionGate = await ensureVerifiedSessionBeforeProductNavigation(cred.user);
+      if (!sessionGate.ok) {
+        setError(VERIFIED_SESSION_SYNC_FAILED_MESSAGE);
+        return;
+      }
       if (browserWantsFullPagePostLoginNavigation()) {
         window.location.assign(new URL(returnTo, window.location.origin).toString());
       } else {
@@ -892,6 +918,15 @@ export function LoginClient({
     });
     const result = await emailVerificationControllerRef.current.check(current);
     if (result.status === "verified") {
+      const sessionGate = await ensureVerifiedSessionBeforeProductNavigation(current);
+      if (!sessionGate.ok) {
+        setEmailVerificationPending({
+          ...emailVerificationPending,
+          phase: "error",
+          errorMessage: VERIFIED_SESSION_SYNC_FAILED_MESSAGE,
+        });
+        return;
+      }
       await completeEmailVerificationPending(
         emailVerificationPending.welcomeEmailSent,
         emailVerificationPending.isFirstVisit,
@@ -1025,15 +1060,24 @@ export function LoginClient({
         welcomeEmailSent={registrationComplete.welcomeEmailSent}
         variant={isFirstVisitLoghouseReturnTo(returnTo) ? "firstVisitResident" : "default"}
         onGoMyPage={() => {
-          if (isFirstVisitLoghouseReturnTo(returnTo)) {
-            beginFirstVisitRegisterHandoff();
-          }
-          if (browserWantsFullPagePostLoginNavigation()) {
-            window.location.assign(postRegisterDestination);
-          } else {
-            router.push(postRegisterDestination);
-            router.refresh();
-          }
+          void (async () => {
+            const firebaseUser = auth()?.currentUser ?? user;
+            const sessionGate =
+              await ensureVerifiedSessionBeforeProductNavigation(firebaseUser);
+            if (!sessionGate.ok) {
+              setError(VERIFIED_SESSION_SYNC_FAILED_MESSAGE);
+              return;
+            }
+            if (isFirstVisitLoghouseReturnTo(returnTo)) {
+              beginFirstVisitRegisterHandoff();
+            }
+            if (browserWantsFullPagePostLoginNavigation()) {
+              window.location.assign(postRegisterDestination);
+            } else {
+              router.push(postRegisterDestination);
+              router.refresh();
+            }
+          })();
         }}
       />
     );

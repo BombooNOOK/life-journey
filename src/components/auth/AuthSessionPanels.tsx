@@ -1,12 +1,16 @@
 "use client";
 
-import Link from "next/link";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { useFirebaseAuth } from "@/components/auth/FirebaseAuthProvider";
 import { mobileReadable } from "@/lib/auth/mobileReadableStyles";
 import { FOREST_LEAVE_LABEL } from "@/lib/auth/forestSessionCopy";
 import { resolveEmailVerificationPendingUi } from "@/lib/auth/emailVerificationPendingUi";
+import {
+  ensureVerifiedSessionBeforeProductNavigation,
+  VERIFIED_SESSION_SYNC_FAILED_MESSAGE,
+} from "@/lib/auth/ensureVerifiedSessionBeforeProductNav";
 import { LOG_HOUSE_GO_LABEL } from "@/lib/journal/logHouseLabels";
 import {
   FIRST_VISIT_RESIDENT_REGISTRATION_COMPLETE_BODY,
@@ -41,7 +45,9 @@ export function MyPageLogoutButton({ className = "" }: { className?: string }) {
 /** ログイン済みで /login に来たときの案内 */
 export function AlreadyLoggedInPanel() {
   const router = useRouter();
-  const { signOutUser } = useFirebaseAuth();
+  const { signOutUser, user } = useFirebaseAuth();
+  const [enterError, setEnterError] = useState<string | null>(null);
+  const [enterBusy, setEnterBusy] = useState(false);
 
   return (
     <div className="mx-auto max-w-md space-y-5 rounded-xl border border-stone-200 bg-white p-6 shadow-sm sm:p-8">
@@ -51,9 +57,33 @@ export function AlreadyLoggedInPanel() {
       </div>
 
       <div className="space-y-3">
-        <Link href="/orders" className={mobileReadable.buttonPrimary}>
+        <button
+          type="button"
+          className={mobileReadable.buttonPrimary}
+          disabled={enterBusy}
+          onClick={() => {
+            void (async () => {
+              if (enterBusy) return;
+              setEnterBusy(true);
+              setEnterError(null);
+              const gate = await ensureVerifiedSessionBeforeProductNavigation(user);
+              if (!gate.ok) {
+                setEnterError(VERIFIED_SESSION_SYNC_FAILED_MESSAGE);
+                setEnterBusy(false);
+                return;
+              }
+              router.push("/orders");
+              router.refresh();
+            })();
+          }}
+        >
           {LOG_HOUSE_GO_LABEL}
-        </Link>
+        </button>
+        {enterError ? (
+          <p className={mobileReadable.helper} role="alert">
+            {enterError}
+          </p>
+        ) : null}
         <button
           type="button"
           className={mobileReadable.buttonSecondary}

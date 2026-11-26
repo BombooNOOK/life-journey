@@ -63,7 +63,14 @@ export function createVerifiedAuthSessionSyncController(
   /** Serialize handlers so onIdTokenChanged bursts do not parallel-POST. */
   let chain: Promise<void> = Promise.resolve();
 
-  async function postVerifiedSession(idToken: string): Promise<boolean> {
+  /**
+   * POST verified session and require response uid to match the Firebase user.
+   * HTTP 200 alone is not enough — rejects stale/mismatched actor sessions (01-A2).
+   */
+  async function postVerifiedSession(
+    idToken: string,
+    expectedUid: string,
+  ): Promise<boolean> {
     const res = await fetchImpl(VERIFIED_SESSION_PATH, {
       method: "POST",
       headers: {
@@ -71,7 +78,13 @@ export function createVerifiedAuthSessionSyncController(
       },
       credentials: "same-origin",
     });
-    return res.ok;
+    if (!res.ok) return false;
+    try {
+      const data = (await res.json()) as { uid?: unknown };
+      return typeof data.uid === "string" && data.uid === expectedUid;
+    } catch {
+      return false;
+    }
   }
 
   async function deleteVerifiedSession(): Promise<boolean> {
@@ -126,12 +139,23 @@ export function createVerifiedAuthSessionSyncController(
 
     let ok = false;
     try {
-      ok = await postVerifiedSession(idToken);
+      ok = await postVerifiedSession(idToken, user.uid);
     } catch {
       ok = false;
     }
     if (myGen !== generation) return;
-    setState(ok ? "verified" : "failed");
+    if (!ok) {
+      // Fail closed: do not leave a previous actor's lj_session in place.
+      try {
+        await deleteVerifiedSession();
+      } catch {
+        /* observable failed state below */
+      }
+      if (myGen !== generation) return;
+      setState("failed");
+      return;
+    }
+    setState("verified");
   }
 
   /**
