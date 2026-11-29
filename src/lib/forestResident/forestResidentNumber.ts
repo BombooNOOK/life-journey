@@ -113,6 +113,12 @@ export type EnsureForestResidentDeps = P0OwnershipResolverDeps & {
    * When OFF, ensureForestResidentForEmail uses legacy email path only (no lj_session).
    */
   isVerifiedAuthEnabled?: () => boolean;
+  /**
+   * MISSION 01-B2 — When false, never create/update AccountSettings / FRN.
+   * Returns existing issued card only (or null). Use on GET / RSC / prefetch paths.
+   * Default true preserves Mode A and explicit POST provision behavior.
+   */
+  allowProvision?: boolean;
 };
 
 async function allocateNextForestResidentNumber(
@@ -170,7 +176,9 @@ export function shouldFailClosedForestResidentForTransientUnverifiedSession(
  * 4. BOUND → AccountSettings by identityId wins (even if Profile/settings
  *    legacy email differs from session email). Never create EMAIL-B row or
  *    auto-claim null-identity email-B rows.
- * 5. identity_not_bound → legacy email bootstrap (unchanged)
+ * 5. identity_not_bound → legacy email bootstrap (unchanged) when allowProvision
+ * 6. MISSION 01-B2: allowProvision=false → read existing issued card only
+ *    (no create/update). GET / RSC / prefetch must use this.
  *
  * Returns null when identity authority is unavailable (Mode B). Callers must
  * tolerate temporary null.
@@ -187,9 +195,13 @@ export async function ensureForestResidentForEmail(
     deps.allocateResidentNumber ?? (() => allocateNextForestResidentNumber(db));
   const verifiedAuthEnabled =
     deps.isVerifiedAuthEnabled ?? (() => isVerifiedAuthSessionEnabled());
+  const allowProvision = deps.allowProvision !== false;
 
   // Mode A — verified-auth OFF: legacy email-authoritative path only.
   if (!verifiedAuthEnabled()) {
+    if (!allowProvision) {
+      return readIssuedForestResidentForEmailLegacy({ db, email: normalized });
+    }
     return issueForestResidentForEmailLegacy({
       db,
       allocate,
@@ -222,6 +234,9 @@ export async function ensureForestResidentForEmail(
         identityId: ownership.identityId,
       });
     }
+    if (!allowProvision) {
+      return null;
+    }
     // BOUND but missing issued card: create/update with identityId — never
     // claim null-identity rows that merely share the current session email.
     return issueForestResidentForBoundIdentity({
@@ -236,6 +251,10 @@ export async function ensureForestResidentForEmail(
   // True unbound (identity_not_bound) and other non-transient UNBOUND: email bootstrap.
   if (ownership.state !== "UNBOUND") {
     return null;
+  }
+
+  if (!allowProvision) {
+    return readIssuedForestResidentForEmailLegacy({ db, email: normalized });
   }
 
   return issueForestResidentForEmailLegacy({
@@ -320,6 +339,20 @@ async function issueForestResidentForBoundIdentity(input: {
   }
 
   throw new Error("forest resident number assign failed");
+}
+
+async function readIssuedForestResidentForEmailLegacy(input: {
+  db: typeof prisma;
+  email: string;
+}): Promise<ForestResidentCardData | null> {
+  const existing = await input.db.accountSettings.findUnique({
+    where: { email: input.email },
+    select: RESIDENT_ROW_SELECT,
+  });
+  if (!existing || !isIssuedResidentRow(existing)) return null;
+  return loadForestResidentCardData(input.db, existing.email, existing, {
+    identityId: existing.identityId,
+  });
 }
 
 async function issueForestResidentForEmailLegacy(input: {

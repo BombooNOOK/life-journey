@@ -5,10 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { ForestResidentAvatarChangePanel } from "@/components/orders/ForestResidentAvatarChangePanel";
 import { ForestResidentCardExpandable } from "@/components/orders/ForestResidentCardExpandable";
 import { ForestResidentDisplayNameEditor } from "@/components/orders/ForestResidentDisplayNameEditor";
+import { OwlLoadingInline } from "@/components/ui/OwlLoadingInline";
 import type { ForestResidentCardData } from "@/lib/forestResident/forestResidentNumber";
 
 type Props = {
-  initialCard: ForestResidentCardData;
+  /** Null when Mode B RSC read-only found no issued card yet. */
+  initialCard: ForestResidentCardData | null;
 };
 
 /**
@@ -16,9 +18,18 @@ type Props = {
  *
  * AI-X6.7C1.5A2-I3.6 — After actual mount, POST provisions welcome gift
  * (idempotent). SSR GET must not award welcome_gift.
+ *
+ * MISSION 01-B2 / 01-B3 —
+ * - Mode B GET/RSC is read-only; POST provisions AccountSettings/FRN when missing.
+ * - Prefetch of this page must not create rows (server allowProvision=false).
+ * - Mount POST = "actual navigation reached this page", NOT a separate
+ *   user-confirmed "register" click. Do not treat POST alone as explicit
+ *   product-registration intent beyond existing resident-card page contract.
+ * - Re-visit with existing FRN: ensure is idempotent; welcome_gift is idempotent.
  */
 export function LogHouseResidentCardPageContent({ initialCard }: Props) {
-  const [card, setCard] = useState(initialCard);
+  const [card, setCard] = useState<ForestResidentCardData | null>(initialCard);
+  const [provisionError, setProvisionError] = useState<string | null>(null);
   const started = useRef(false);
 
   useEffect(() => {
@@ -36,20 +47,50 @@ export function LogHouseResidentCardPageContent({ initialCard }: Props) {
       cache: "no-store",
     })
       .then(async (res) => {
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled && !initialCard) {
+            setProvisionError(
+              "住民票を用意できませんでした。時間をおいてから、もう一度お試しください。",
+            );
+          }
+          return;
+        }
         return (await res.json()) as { card?: ForestResidentCardData };
       })
       .then((data) => {
-        if (!cancelled && data?.card) setCard(data.card);
+        if (!cancelled && data?.card) {
+          setCard(data.card);
+          setProvisionError(null);
+        }
       })
       .catch(() => {
-        // Keep SSR card; welcome remains idempotent on next visit.
+        if (!cancelled && !initialCard) {
+          setProvisionError(
+            "住民票を用意できませんでした。時間をおいてから、もう一度お試しください。",
+          );
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialCard]);
+
+  if (!card) {
+    return (
+      <div className="rounded-lg border border-stone-200/80 bg-white px-3 py-6 text-center">
+        {provisionError ? (
+          <p className="text-sm text-stone-600">{provisionError}</p>
+        ) : (
+          <OwlLoadingInline
+            label="森の住民票を用意しています…"
+            size="sm"
+            className="justify-center text-sm text-stone-600"
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

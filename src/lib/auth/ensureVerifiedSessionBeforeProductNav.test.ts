@@ -52,10 +52,20 @@ describe("ensureVerifiedSessionBeforeProductNavigation", () => {
   });
 
   it("allowed + POST 200 matching uid → ok verified", async () => {
-    const fetchImpl = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ code: "OK", uid: "uid-a" }), { status: 200 }),
-    );
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/auth/session/verified/outcome") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") {
+        return new Response(
+          JSON.stringify({ code: "OK", authenticated: true }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ code: "OK", uid: "uid-a" }), {
+        status: 200,
+      });
+    });
     const getIdToken = vi.fn(async () => "id-token");
     const controller = createVerifiedAuthSessionSyncController({
       fetchImpl,
@@ -70,13 +80,16 @@ describe("ensureVerifiedSessionBeforeProductNavigation", () => {
     );
     expect(result).toEqual({ ok: true, mode: "verified" });
     expect(getIdToken).toHaveBeenCalled();
-    expect(fetchImpl).toHaveBeenCalledWith(
-      "/api/auth/session/verified",
-      expect.objectContaining({
-        method: "POST",
-        headers: { Authorization: "Bearer id-token" },
-      }),
+    const post = fetchImpl.mock.calls.find(
+      (c) => c[0] === "/api/auth/session/verified" && c[1]?.method === "POST",
     );
+    expect(post).toBeTruthy();
+    expect(post![1]).toMatchObject({
+      method: "POST",
+      headers: expect.objectContaining({
+        Authorization: "Bearer id-token",
+      }),
+    });
   });
 
   it("allowed + POST failure → ok false (do not navigate on legacy alone)", async () => {

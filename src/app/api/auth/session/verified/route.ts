@@ -9,6 +9,12 @@ import {
   getVerifiedViewerSession,
   VerifiedSessionError,
 } from "@/lib/auth/verifiedSession";
+import {
+  createVerifiedSessionCorrelationId,
+  emitVerifiedSessionEvidence,
+  normalizeVerifiedSessionCorrelationId,
+  VERIFIED_SESSION_CORRELATION_HEADER,
+} from "@/lib/auth/verifiedSessionObservability";
 
 /**
  * Verified Firebase session foundation (AI-8.1a).
@@ -23,38 +29,99 @@ import {
  * DELETE: clears lj_session only (does not revoke Firebase refresh tokens).
  *
  * GET: reports whether a verified session is present (no legacy cookie fallback).
+ *
+ * MISSION 01-B2: emits verified_session_evidence (no PII / tokens).
  */
 
 export const runtime = "nodejs";
 
-export async function GET() {
+function correlationFromRequest(req?: Request): string {
+  const fromHeader = normalizeVerifiedSessionCorrelationId(
+    req?.headers?.get(VERIFIED_SESSION_CORRELATION_HEADER),
+  );
+  return fromHeader ?? createVerifiedSessionCorrelationId();
+}
+
+function withCorrelation(
+  res: NextResponse,
+  correlationId: string,
+): NextResponse {
+  res.headers.set(VERIFIED_SESSION_CORRELATION_HEADER, correlationId);
+  return res;
+}
+
+export async function GET(req?: Request) {
+  const correlationId = correlationFromRequest(req);
+
   if (!isVerifiedAuthSessionEnabled()) {
-    return NextResponse.json(
-      { error: "Verified auth session is unavailable.", code: "VERIFIED_AUTH_DISABLED" },
-      { status: 503 },
+    emitVerifiedSessionEvidence({
+      source: "server",
+      outcome: "disabled",
+      reasonCode: "VERIFIED_AUTH_DISABLED",
+      correlationId,
+    });
+    return withCorrelation(
+      NextResponse.json(
+        { error: "Verified auth session is unavailable.", code: "VERIFIED_AUTH_DISABLED" },
+        { status: 503 },
+      ),
+      correlationId,
     );
   }
 
   const session = await getVerifiedViewerSession();
   if (!session) {
-    return NextResponse.json({ code: "OK", authenticated: false });
+    emitVerifiedSessionEvidence({
+      source: "server",
+      outcome: "unauthenticated",
+      verifiedClaim: false,
+      reasonCode: "OK",
+      correlationId,
+    });
+    return withCorrelation(
+      NextResponse.json({ code: "OK", authenticated: false, correlationId }),
+      correlationId,
+    );
   }
-  return NextResponse.json({
-    code: "OK",
-    authenticated: true,
-    uid: session.uid,
-    email: session.email,
-    ...(typeof session.emailVerified === "boolean"
-      ? { emailVerified: session.emailVerified }
-      : {}),
+
+  emitVerifiedSessionEvidence({
+    source: "server",
+    outcome: "authenticated",
+    verifiedClaim: true,
+    reasonCode: "OK",
+    correlationId,
   });
+  return withCorrelation(
+    NextResponse.json({
+      code: "OK",
+      authenticated: true,
+      uid: session.uid,
+      email: session.email,
+      correlationId,
+      ...(typeof session.emailVerified === "boolean"
+        ? { emailVerified: session.emailVerified }
+        : {}),
+    }),
+    correlationId,
+  );
 }
 
 export async function POST(req: Request) {
+  const correlationId = correlationFromRequest(req);
+
   if (!isVerifiedAuthSessionEnabled()) {
-    return NextResponse.json(
-      { error: "Verified auth session is unavailable.", code: "VERIFIED_AUTH_DISABLED" },
-      { status: 503 },
+    emitVerifiedSessionEvidence({
+      source: "server",
+      outcome: "disabled",
+      reasonCode: "VERIFIED_AUTH_DISABLED",
+      correlationId,
+    });
+    return withCorrelation(
+      NextResponse.json(
+        { error: "Verified auth session is unavailable.", code: "VERIFIED_AUTH_DISABLED" },
+        { status: 503 },
+      ),
+      correlationId,
     );
   }
 
@@ -69,47 +136,95 @@ export async function POST(req: Request) {
 
   const idToken = extractBearerToken(req.headers.get("authorization"));
   if (!idToken) {
-    return NextResponse.json(
-      { error: "Authorization Bearer token is required.", code: "MISSING_BEARER" },
-      { status: 401 },
+    emitVerifiedSessionEvidence({
+      source: "server",
+      outcome: "missing_bearer",
+      verifiedClaim: false,
+      reasonCode: "MISSING_BEARER",
+      correlationId,
+    });
+    return withCorrelation(
+      NextResponse.json(
+        { error: "Authorization Bearer token is required.", code: "MISSING_BEARER" },
+        { status: 401 },
+      ),
+      correlationId,
     );
   }
 
   try {
     const { sessionCookie, claims } = await createVerifiedSessionCookie(idToken);
+    const verifiedClaim = claims.emailVerified === true;
+    emitVerifiedSessionEvidence({
+      source: "server",
+      outcome: "created",
+      // Server verified the token; client must still compare response uid.
+      uidMatch: null,
+      verifiedClaim,
+      reasonCode: "OK",
+      correlationId,
+    });
     const res = NextResponse.json({
       code: "OK",
       uid: claims.uid,
       email: claims.email,
+      correlationId,
       ...(typeof claims.emailVerified === "boolean"
         ? { emailVerified: claims.emailVerified }
         : {}),
     });
     applyLjSessionCookie(res, sessionCookie);
-    return res;
+    return withCorrelation(res, correlationId);
   } catch (error) {
-    if (error instanceof VerifiedSessionError) {
-      return NextResponse.json(
-        { error: "Verified session creation failed.", code: error.code },
-        { status: error.status },
-      );
-    }
-    return NextResponse.json(
-      { error: "Verified session creation failed.", code: "SESSION_CREATE_FAILED" },
-      { status: 401 },
+    const reasonCode =
+      error instanceof VerifiedSessionError
+        ? error.code
+        : "SESSION_CREATE_FAILED";
+    const status =
+      error instanceof VerifiedSessionError ? error.status : 401;
+    emitVerifiedSessionEvidence({
+      source: "server",
+      outcome: "failed",
+      verifiedClaim: false,
+      reasonCode,
+      correlationId,
+    });
+    return withCorrelation(
+      NextResponse.json(
+        { error: "Verified session creation failed.", code: reasonCode },
+        { status },
+      ),
+      correlationId,
     );
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req?: Request) {
+  const correlationId = correlationFromRequest(req);
+
   if (!isVerifiedAuthSessionEnabled()) {
-    return NextResponse.json(
-      { error: "Verified auth session is unavailable.", code: "VERIFIED_AUTH_DISABLED" },
-      { status: 503 },
+    emitVerifiedSessionEvidence({
+      source: "server",
+      outcome: "disabled",
+      reasonCode: "VERIFIED_AUTH_DISABLED",
+      correlationId,
+    });
+    return withCorrelation(
+      NextResponse.json(
+        { error: "Verified auth session is unavailable.", code: "VERIFIED_AUTH_DISABLED" },
+        { status: 503 },
+      ),
+      correlationId,
     );
   }
 
-  const res = NextResponse.json({ code: "OK" });
+  emitVerifiedSessionEvidence({
+    source: "server",
+    outcome: "cleared",
+    reasonCode: "OK",
+    correlationId,
+  });
+  const res = NextResponse.json({ code: "OK", correlationId });
   clearLjSessionCookie(res);
-  return res;
+  return withCorrelation(res, correlationId);
 }

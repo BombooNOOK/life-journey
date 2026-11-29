@@ -22,10 +22,32 @@
 
 Production mutation、Preview/Production deploy、commit/push（明示承認まで）、env mutation、live Firebase/DB write、自動 identity-binding 導入、破壊的 git/cleanup。
 
-## Disk (01-B provisional)
+## Disk safety (MANDATORY — MISSION 01-B2)
 
-- ≥4 GiB: local light tests OK  
-- <4 GiB: prefer read-only; HOLD if new impl/tests required  
-- ≤2 GiB: stop development work  
-- Local full production build forbidden; use Vercel cloud build on approved push  
-- No autonomous cleanup
+Confirm free space:
+
+- before work starts
+- before/after implementation bursts
+- before/after each test run
+- periodically during long sessions
+
+Thresholds (no exceptions for “read-only-ish” missions):
+
+| Free space | Action |
+|---|---|
+| ≥4 GiB | Light implementation + local/mock tests OK |
+| <4 GiB | Stop new implementation and test execution |
+| ≤2 GiB | Stop all development work |
+
+Additional:
+
+- Local full production build forbidden; use Vercel cloud build on approved push
+- No `npm install` / dependency upgrades / package downloads unless explicitly authorized
+- No autonomous cleanup / file deletion to “create” free space
+- If free space drops sharply, report candidate causes and STOP
+
+## Observability hygiene
+
+- Never log raw email / UID / token / cookie / session secret
+- Prefer structured events with booleans, reason codes, opaque correlation ids
+- Do not invent `uidMatch=true`; record actual compare results only

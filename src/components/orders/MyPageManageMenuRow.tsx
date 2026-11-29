@@ -10,6 +10,8 @@ type Props = {
   label: string;
   icon: ReactNode;
   loadingLabel?: string;
+  /** When false, skip router.prefetch (MISSION 01-B2 side-effect safety). */
+  prefetch?: boolean;
 };
 
 const rowClass =
@@ -30,7 +32,13 @@ function defaultLoadingLabel(label: string): string {
 }
 
 /** マイページ管理メニュー行：押下直後にフクロウ表示してから遷移 */
-export function MyPageManageMenuRow({ href, label, icon, loadingLabel }: Props) {
+export function MyPageManageMenuRow({
+  href,
+  label,
+  icon,
+  loadingLabel,
+  prefetch = true,
+}: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
@@ -38,8 +46,9 @@ export function MyPageManageMenuRow({ href, label, icon, loadingLabel }: Props) 
   const statusLabel = loadingLabel ?? defaultLoadingLabel(label);
 
   useEffect(() => {
+    if (!prefetch) return;
     router.prefetch(href);
-  }, [href, router]);
+  }, [href, prefetch, router]);
 
   useEffect(() => {
     if (!busy) return;

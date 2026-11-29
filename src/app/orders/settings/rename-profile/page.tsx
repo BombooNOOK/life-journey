@@ -25,6 +25,7 @@ export default async function MyPageSettingsRenameProfilePage() {
         </p>
         <Link
           href="/orders/resident-card"
+          prefetch={false}
           className="mt-3 inline-flex min-h-[44px] items-center text-sm font-medium text-emerald-900 underline-offset-2 hover:underline"
         >
           森の住民票へ →

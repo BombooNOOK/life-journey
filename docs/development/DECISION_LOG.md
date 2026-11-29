@@ -53,3 +53,73 @@ verified-auth ON でも LoginClient が legacy `/api/auth/session` の直後に 
 
 - No additional local vitest re-run; use 01-A2 evidence (127 passed / 11 skipped = local-DB skipIf).  
 - Cloud build via Vercel Git push only.
+
+## 2026-11-27 — MISSION 01-B LIVE
+
+### Observed DB writes on R1 login
+
+- AccountIdentity / Email / LegacyClaim: **delta 0**（BINDINGなし）。
+- Profile +1 / AccountSettings +1 / FRN +1: R1 email-keyed、**identityId=null**。
+- 判定: Mode B `identity_not_bound` の legacy email bootstrap（source契約内）。`verified_session_required` fail-closed とは別経路。
+- C1/LAB: updatedAt / IDs / Donguri **不変**。
+- Identity BOUND 完了とは扱わない。
+
+### Runtime evidence
+
+- Cursor側 Vercel logs 未取得 → ChatGPT connector 補完必須。
+- RESULT: **EVIDENCE REVIEW REQUIRED**（UID一致の runtime 証明不足）。
+
+## 2026-11-29 — MISSION 01-B2
+
+### Root cause of resident-card write (01-B LIVE)
+
+`GET /orders/resident-card` (RSC) called `ensureForestResidentForEmail` which, for Mode B `identity_not_bound`, performed legacy email AccountSettings/FRN create. Prefetch of that route could trigger the same path without intentional navigation.
+
+### Decision: separate read vs provision (Mode B)
+
+- GET/RSC/prefetch: `allowProvision=false` — return existing issued card only
+- POST (actual mount): provision allowed — preserves I3.9 UNBOUND bootstrap contract without prefetch writes
+- Mode A: GET provision unchanged
+- Prefetch disabled on resident-card links as defense-in-depth (not sole safety)
+
+### Decision: verified session evidence
+
+- Server logs `verified_session_evidence` with outcome / reasonCode / correlationId
+- Client reports `uidMatch` via `/outcome` after actual compare
+- Never log raw UID/email/token; never invent uidMatch=true
+
+### Decision: AS write trace context
+
+- AsyncLocalStorage attribution for route/actorType/sourceHint on resident-card paths
+- Full Production AS mystery remains MISSION 02
+
+### Non-decisions (HOLD / deferred)
+
+- No auto identity-binding
+- No LegacyClaim auto-create
+- No commit/push/deploy this mission
+- 01-B LIVE HOLD not cleared
+
+## 2026-11-29 — MISSION 01-B3
+
+### Outcome endpoint hardening
+
+- `verified` client report requires live `lj_session` (else 409 / CLIENT_OUTCOME_NO_SESSION)
+- Consistency: verified⇔uidMatch true; uid_mismatch⇔false
+- Diagnostic only — no auth/ownership mutation
+- Client evidence labeled `CLIENT_REPORTED` (never alone = server auth proof)
+
+### Session usability probe
+
+- After POST+uidMatch, client GET `/api/auth/session/verified` must show `authenticated=true` before state=verified
+
+### Profile bootstrap on /orders
+
+- Deferred to Mission 02/03 (self-email Mode B identity_not_bound path; not cross-account CRITICAL here)
+- Explicitly not claimed fixed by resident-card GET read-only alone
+
+### Unrelated full-suite failures
+
+- companionWriting copy expectation / daily-number compositeImages — outside auth mission; not treated as 01-B3 blockers after auth-critical green
+
+

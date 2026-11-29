@@ -22,6 +22,32 @@ function okSessionResponse(uid: string) {
   return new Response(JSON.stringify({ code: "OK", uid }), { status: 200 });
 }
 
+function okAuthenticatedGet() {
+  return new Response(
+    JSON.stringify({ code: "OK", authenticated: true, uid: "ignored" }),
+    { status: 200 },
+  );
+}
+
+/** POST create + GET probe + outcome report. */
+function fetchSessionHappyPath(uid: string) {
+  return vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/auth/session/verified/outcome") {
+      return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+    }
+    if (url === "/api/auth/session/verified" && (init?.method ?? "GET") === "GET") {
+      return okAuthenticatedGet();
+    }
+    if (url === "/api/auth/session/verified" && init?.method === "POST") {
+      return okSessionResponse(uid);
+    }
+    if (init?.method === "DELETE") {
+      return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+    }
+    return okSessionResponse(uid);
+  });
+}
+
 describe("verifiedAuthSessionClientGate", () => {
   it("defaults OFF", () => {
     expect(isVerifiedAuthSessionClientEnabled({})).toBe(false);
@@ -91,23 +117,44 @@ describe("syncVerifiedAuthSession controller", () => {
   });
 
   it("authenticated + allowed → getIdToken → POST Bearer only, no body email/uid", async () => {
-    const fetchImpl = vi.fn(async () => okSessionResponse("uid-a"));
+    const fetchImpl = fetchSessionHappyPath("uid-a");
     const getIdToken = vi.fn(async () => "exact-id-token");
     const controller = createVerifiedAuthSessionSyncController({
       fetchImpl,
       getAvailability: () => ({ allowed: true }),
+      createCorrelationId: () => "corrtestid01",
     });
 
     await controller.handleAuthUser(mockUser("uid-a", getIdToken));
 
     expect(getIdToken).toHaveBeenCalledTimes(1);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0]!;
-    expect(url).toBe("/api/auth/session/verified");
-    expect(init?.method).toBe("POST");
-    expect(init?.credentials).toBe("same-origin");
-    expect(init?.headers).toEqual({ Authorization: "Bearer exact-id-token" });
-    expect(init?.body).toBeUndefined();
+    const postCall = fetchImpl.mock.calls.find(
+      (c) => c[0] === "/api/auth/session/verified" && c[1]?.method === "POST",
+    );
+    expect(postCall).toBeTruthy();
+    const init = postCall![1] as RequestInit;
+    expect(init.credentials).toBe("same-origin");
+    expect(init.headers).toMatchObject({
+      Authorization: "Bearer exact-id-token",
+      "x-ljd-correlation-id": "corrtestid01",
+    });
+    expect(init.body).toBeUndefined();
+    const getCall = fetchImpl.mock.calls.find(
+      (c) =>
+        c[0] === "/api/auth/session/verified" &&
+        (c[1]?.method ?? "GET") === "GET",
+    );
+    expect(getCall).toBeTruthy();
+    const outcomeCall = fetchImpl.mock.calls.find(
+      (c) => c[0] === "/api/auth/session/verified/outcome",
+    );
+    expect(outcomeCall).toBeTruthy();
+    const outcomeBody = JSON.parse(String(outcomeCall![1]?.body));
+    expect(outcomeBody).toEqual({
+      correlationId: "corrtestid01",
+      uidMatch: true,
+      outcome: "verified",
+    });
     expect(controller.getState()).toBe("verified");
   });
 
@@ -132,14 +179,25 @@ describe("syncVerifiedAuthSession controller", () => {
       if (init?.method === "DELETE") {
         return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
       }
+      if (_url === "/api/auth/session/verified/outcome") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
       return okSessionResponse("other-uid");
     });
     const controller = createVerifiedAuthSessionSyncController({
       fetchImpl,
       getAvailability: () => ({ allowed: true }),
+      createCorrelationId: () => "corrtestid02",
     });
     await controller.handleAuthUser(mockUser("uid-a", async () => "tok"));
     expect(controller.getState()).toBe("failed");
+    const outcomeCall = fetchImpl.mock.calls.find(
+      (c) => c[0] === "/api/auth/session/verified/outcome",
+    );
+    expect(JSON.parse(String(outcomeCall![1]?.body))).toMatchObject({
+      uidMatch: false,
+      outcome: "uid_mismatch",
+    });
   });
 
   it("HTTP 200 without uid → failed", async () => {
@@ -164,11 +222,16 @@ describe("syncVerifiedAuthSession controller", () => {
     const controller = createVerifiedAuthSessionSyncController({
       fetchImpl,
       getAvailability: () => ({ allowed: true }),
+      createCorrelationId: () => "corrtestid03",
     });
     await controller.handleAuthUser(null);
-    expect(fetchImpl).toHaveBeenCalledWith("/api/auth/session/verified", {
+    const del = fetchImpl.mock.calls.find(
+      (c) => c[0] === "/api/auth/session/verified" && c[1]?.method === "DELETE",
+    );
+    expect(del?.[1]).toMatchObject({
       method: "DELETE",
       credentials: "same-origin",
+      headers: { "x-ljd-correlation-id": "corrtestid03" },
     });
     expect(controller.getState()).toBe("cleared");
   });
@@ -188,11 +251,15 @@ describe("syncVerifiedAuthSession controller", () => {
     let maxInFlight = 0;
     const tokens = ["tok-a", "tok-a", "tok-a"];
     let tokenIdx = 0;
-    const fetchImpl = vi.fn(async () => {
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
       await new Promise((r) => setTimeout(r, 20));
       inFlight -= 1;
+      if (url === "/api/auth/session/verified/outcome") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") return okAuthenticatedGet();
       return okSessionResponse("uid-a");
     });
     const controller = createVerifiedAuthSessionSyncController({
@@ -211,13 +278,16 @@ describe("syncVerifiedAuthSession controller", () => {
     ]);
 
     expect(maxInFlight).toBe(1);
-    expect(fetchImpl.mock.calls.length).toBeGreaterThanOrEqual(1);
-    expect(fetchImpl.mock.calls.length).toBeLessThanOrEqual(3);
+    const posts = fetchImpl.mock.calls.filter(
+      (c) => c[0] === "/api/auth/session/verified" && c[1]?.method === "POST",
+    );
+    expect(posts.length).toBeGreaterThanOrEqual(1);
+    expect(posts.length).toBeLessThanOrEqual(3);
     expect(controller.getState()).toBe("verified");
   });
 
   it("refreshed token → verified session re-issued with new Bearer", async () => {
-    const fetchImpl = vi.fn(async () => okSessionResponse("uid-a"));
+    const fetchImpl = fetchSessionHappyPath("uid-a");
     const controller = createVerifiedAuthSessionSyncController({
       fetchImpl,
       getAvailability: () => ({ allowed: true }),
@@ -226,11 +296,14 @@ describe("syncVerifiedAuthSession controller", () => {
     await controller.handleAuthUser(mockUser("uid-a", async () => "token-v1"));
     await controller.handleAuthUser(mockUser("uid-a", async () => "token-v2"));
 
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(fetchImpl.mock.calls[0]![1]?.headers).toEqual({
+    const posts = fetchImpl.mock.calls.filter(
+      (c) => c[0] === "/api/auth/session/verified" && c[1]?.method === "POST",
+    );
+    expect(posts.length).toBe(2);
+    expect(posts[0]![1]?.headers).toMatchObject({
       Authorization: "Bearer token-v1",
     });
-    expect(fetchImpl.mock.calls[1]![1]?.headers).toEqual({
+    expect(posts[1]![1]?.headers).toMatchObject({
       Authorization: "Bearer token-v2",
     });
     expect(controller.getState()).toBe("verified");
@@ -243,6 +316,12 @@ describe("syncVerifiedAuthSession controller", () => {
     });
 
     const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (_url === "/api/auth/session/verified/outcome") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      if ((_url as string) === "/api/auth/session/verified" && (init?.method ?? "GET") === "GET") {
+        return okAuthenticatedGet();
+      }
       const auth = (init?.headers as Record<string, string>)?.Authorization;
       expect(auth).toBe("Bearer tok-new");
       return okSessionResponse("uid-new");
@@ -258,16 +337,23 @@ describe("syncVerifiedAuthSession controller", () => {
     resolveOldToken("tok-old");
     await Promise.all([p1, p2]);
 
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(fetchImpl.mock.calls[0]![1]?.headers).toEqual({
+    const posts = fetchImpl.mock.calls.filter(
+      (c) => c[0] === "/api/auth/session/verified" && c[1]?.method === "POST",
+    );
+    expect(posts).toHaveLength(1);
+    expect(posts[0]![1]?.headers).toMatchObject({
       Authorization: "Bearer tok-new",
     });
     expect(controller.getState()).toBe("verified");
   });
 
   it("rapid same-user events coalesce via generation skip when possible", async () => {
-    const fetchImpl = vi.fn(async () => {
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
       await new Promise((r) => setTimeout(r, 10));
+      if (url === "/api/auth/session/verified/outcome") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") return okAuthenticatedGet();
       return okSessionResponse("uid-a");
     });
     const controller = createVerifiedAuthSessionSyncController({

@@ -164,7 +164,7 @@ export function MyPageMainActions({
           />
         </ProfileSelectNavButton>
 
-        <Link href="/orders/resident-card" className={navButtonClass}>
+        <Link href="/orders/resident-card" prefetch={false} className={navButtonClass}>
           <MyPageActionCard
             illustration={myPageActionIllustrations.residentCard}
             title="森の住民票を見る"

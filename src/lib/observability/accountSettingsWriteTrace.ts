@@ -10,6 +10,8 @@
 
 import { createHash } from "crypto";
 
+import { getAccountSettingsWriteTraceContext } from "@/lib/observability/accountSettingsWriteContext";
+
 export const ACCOUNTSETTINGS_WRITE_TRACE_FLAG =
   "LJD_ACCOUNTSETTINGS_WRITE_TRACE" as const;
 export const ACCOUNTSETTINGS_WRITE_TRACE_SALT_FLAG =
@@ -282,25 +284,28 @@ export function emitAccountSettingsWriteTrace(
       (env.VERCEL_GIT_COMMIT_SHA ?? env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? "")
         .trim() || null;
 
+    const ctx = getAccountSettingsWriteTraceContext();
+    const actorType = input.actorType ?? ctx?.actorType ?? "unknown";
+    const actorValue = input.actorValue ?? ctx?.actorValue ?? null;
     const event: AccountSettingsWriteTraceEvent = {
       event: "account_settings_write",
       ts: now().toISOString(),
       deploymentSha,
       operation: input.operation,
       callsite: input.callsite,
-      sourceHint: input.sourceHint ?? null,
+      sourceHint: input.sourceHint ?? ctx?.sourceHint ?? null,
       selectorType: input.selectorType,
       selectorHash: salt
         ? safeHash("selector", input.selectorValue, salt)
         : null,
-      actorType: input.actorType ?? "unknown",
-      actorHash: salt ? safeHash("actor", input.actorValue, salt) : null,
+      actorType,
+      actorHash: salt ? safeHash("actor", actorValue, salt) : null,
       targetIdHash: salt ? safeHash("id", input.targetId, salt) : null,
       targetEmailHash: salt ? safeHash("email", input.targetEmail, salt) : null,
       changedFields: [...(input.changedFields ?? [])],
-      reason: input.reason ?? null,
-      correlationId: input.correlationId ?? null,
-      route: input.route ?? null,
+      reason: input.reason ?? ctx?.reason ?? null,
+      correlationId: input.correlationId ?? ctx?.correlationId ?? null,
+      route: input.route ?? ctx?.route ?? null,
     };
 
     log(event);

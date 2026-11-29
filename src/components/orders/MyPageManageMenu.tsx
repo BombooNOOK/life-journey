@@ -44,6 +44,7 @@ export function MyPageManageHub() {
           label="森の住民票"
           icon="◎"
           loadingLabel="森の住民票を開いています…"
+          prefetch={false}
         />
         <MyPageManageMenuRow
           href="/orders/account"

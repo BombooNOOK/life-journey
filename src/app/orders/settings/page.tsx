@@ -33,6 +33,7 @@ export default async function MyPageSettingsIndexPage() {
       >
         <MyPageManageMenuRow
           href="/orders/resident-card"
+          prefetch={false}
           label="森の住民票"
           icon="◎"
           loadingLabel="森の住民票を開いています…"
