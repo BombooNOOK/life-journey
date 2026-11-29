@@ -1,6 +1,6 @@
 import type { BoundDiaryEntry } from "@/components/journal/DiaryYearBoundPages";
 import { filterEntriesForDiaryBook } from "@/lib/journal/includeInBook";
-import { parseDiaryBookDateRange } from "@/lib/journal/diaryBookPeriod";
+import { parseDiaryBookDateRange } from "@/lib/journal/diaryBookPeriodShared";
 
 export type DiaryBookMonthKey = { year: number; monthIndex: number };
 

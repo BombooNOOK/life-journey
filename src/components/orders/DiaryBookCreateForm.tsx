@@ -17,7 +17,7 @@ import {
   type AshiatoPageTemplateId,
 } from "@/lib/journal/ashiatoPageTemplates";
 import type { DiaryBookIncludePickerEntryDto } from "@/lib/journal/diaryBookIncludePickerShared";
-import { NO_INCLUDED_ENTRIES_IN_DIARY_BOOK_PERIOD_MESSAGE } from "@/lib/journal/diaryBookPeriod";
+import { NO_INCLUDED_ENTRIES_IN_DIARY_BOOK_PERIOD_MESSAGE } from "@/lib/journal/diaryBookPeriodShared";
 import {
   clearDiaryBookCreateDraft,
   DIARY_BOOK_CREATE_RESUME_PATH,

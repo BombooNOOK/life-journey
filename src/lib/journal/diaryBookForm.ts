@@ -6,7 +6,7 @@ import {
   isAshiatoPageTemplateRawAllowed,
   normalizeAshiatoPageTemplateId,
 } from "@/lib/journal/ashiatoPageTemplates";
-import { parseDiaryBookDateRange } from "@/lib/journal/diaryBookPeriod";
+import { parseDiaryBookDateRange } from "@/lib/journal/diaryBookPeriodShared";
 import {
   parseDiaryBookTagFilterFromRequest,
   type DiaryBookTagScope,

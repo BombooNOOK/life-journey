@@ -1,5 +1,40 @@
 # Progress
 
+## MISSION 01-B3-FIX2 (2026-11-29)
+
+### Root cause (remaining after FIX)
+
+`DiaryBookEditPeriodPanel` / `DiaryBookCreateForm` / `diaryBookPages` imported `@/lib/journal/diaryBookPeriod`, which top-level-imported `@/lib/db` → ALS → `async_hooks`. Preview `dpl_6eqm26…` @ `b3361624` failed.
+
+### Comprehensive graph review
+
+- Scanned **all** `"use client"` entries (value imports; type-only ignored)
+- Excluded Next server-action modules (`"use server"` / `actions.ts`) from client bundle edges
+- Pre-fix: **8** client→db chains, **all** via `diaryBookPeriod.ts`
+- Admin→actions→db paths treated as server-action RPC (not browser webpack bodies)
+- Post-fix: **0** forbidden chains
+
+### Fix
+
+- `diaryBookPeriodShared.ts` — constants + pure date/range utils
+- `diaryBookPeriod.ts` — Prisma `countJournalEntriesInDiaryBookPeriod` + re-exports
+- Clients + `diaryBookPages` / `diaryBookForm` / include-picker period utils → Shared
+- Transitive boundary test: `serverClientBoundary.b3fix2.test.ts`
+- `db.ts` comment marks server-only (no `server-only` package — not installed; npm install forbidden)
+
+### Verification
+
+- **14 files / 76 tests PASS** (FIX+FIX2 boundary, ALS, writeTrace, DiaryBook period/picker, auth, resident)
+- Prior 2 full-suite failure paths **untouched** this diff
+- tsc: **no new production-source errors** in touched modules
+- Local full build: not run; final = Vercel Git Preview
+
+### Disk
+
+~9.47 GiB free throughout (above 4 GiB floor)
+
+---
+
 ## MISSION 01-B3-FIX (2026-11-29)
 
 ### Root cause

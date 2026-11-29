@@ -1,3 +1,7 @@
+/**
+ * Server-only Prisma bootstrap. Must never enter browser/client component graphs
+ * (or client-reachable shared utilities). See serverClientBoundary.b3fix2.test.ts.
+ */
 import { PrismaClient } from "@prisma/client";
 
 import { getAccountSettingsWriteTraceContext } from "@/lib/observability/accountSettingsWriteContext";

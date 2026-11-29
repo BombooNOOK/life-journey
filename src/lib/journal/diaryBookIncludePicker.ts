@@ -11,7 +11,7 @@ import { journalEntryLayoutLengthFlag } from "@/lib/journal/contentFontMode";
 import {
   journalEntryCreatedAtRangeForBookPeriod,
   parseDiaryBookDateRange,
-} from "@/lib/journal/diaryBookPeriod";
+} from "@/lib/journal/diaryBookPeriodShared";
 import {
   diaryBookTagScopeFromRow,
   hasDiaryBookTagScope,

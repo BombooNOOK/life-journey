@@ -139,4 +139,14 @@ verified-auth ON でも LoginClient が legacy `/api/auth/session` の直後に 
 
 - One commit + one Preview push; Production untouched; no redeploy loop; ChatGPT connector for READY if Cursor cannot see deploy
 
+## 2026-11-29 — MISSION 01-B3-FIX2
+
+### Comprehensive boundary (not one-path patching)
+
+- After FIX, Period path still pulled `db`/`async_hooks` into client graph
+- Extracted `diaryBookPeriodShared.ts`; all client-reachable DiaryBook period consumers use Shared
+- Added transitive `"use client"` import-graph test (skips server actions)
+- Do not use webpack polyfill / disable ALS / npm install `server-only` this mission
+- Prior 2 suite failures remain deferred; paths untouched → not FIX2 regressions
+
 

@@ -1,20 +1,20 @@
-# CURRENT MISSION — 01-B3-FIX
+# CURRENT MISSION — 01-B3-FIX2
 
-**Title:** Preview Build Recovery（server/client boundary）  
+**Title:** Server / Client Boundary Comprehensive Fix  
 **Started:** 2026-11-29  
 **Branch:** `preview/x67-identity-safety`  
-**Failed deploy:** `dpl_6STcEs7QL7yPWLER8n6EhdazYV9Z` @ `2b56ca28`  
-**Error:** `Module not found: Can't resolve 'async_hooks'` via DiaryBook client → picker → db → ALS context
+**Failed deploy:** `dpl_6eqm26pahxzLtjDYgJjenq5iLySY` @ `b3361624`  
+**Error:** `Can't resolve 'async_hooks'` via `DiaryBookEditPeriodPanel` → `diaryBookPeriod` → `db` → ALS
 
 ## Prior
 
-- 01-B3 pushed; Preview cloud build ERROR
+- 01-B3-FIX = HOLD（IncludePicker 経路のみ修正；Period 経路が残存）
 - 01-B LIVE = HOLD（解除しない）
 - Production unchanged
 
 ## This mission
 
-Keep 01-B2/B3 safety; stop `async_hooks` / ALS from entering browser bundle; one commit + one Preview push; no live login.
+Comprehensive client→server transitive import scan; split all remaining DiaryBook client-reachable paths; one commit + one Preview push; no live login.
 
 ## Status
 

@@ -4,7 +4,7 @@ import {
   journalEntryCreatedAtRangeForBookPeriod,
   parseDiaryBookDateInput,
   parseDiaryBookDateRange,
-} from "./diaryBookPeriod";
+} from "./diaryBookPeriodShared";
 
 describe("parseDiaryBookDateInput", () => {
   it("accepts valid YYYY-MM-DD", () => {

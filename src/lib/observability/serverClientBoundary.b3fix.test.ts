@@ -58,11 +58,13 @@ describe("server/client boundary (01-B3-FIX)", () => {
     expect(specs).not.toContain("@/lib/journal/diaryBookIncludePicker");
   });
 
-  it("client DiaryBookCreateForm type-imports shared DTO only", () => {
+  it("client DiaryBookCreateForm imports shared DTO/period helpers only", () => {
     const specs = moduleSpecifiers(
       readSrc("components/orders/DiaryBookCreateForm.tsx"),
     );
     expect(specs).toContain("@/lib/journal/diaryBookIncludePickerShared");
     expect(specs).not.toContain("@/lib/journal/diaryBookIncludePicker");
+    expect(specs).toContain("@/lib/journal/diaryBookPeriodShared");
+    expect(specs).not.toContain("@/lib/journal/diaryBookPeriod");
   });
 });
