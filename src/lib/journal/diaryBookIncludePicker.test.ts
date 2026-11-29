@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   groupDiaryBookIncludePickerEntriesByMonth,
   journalEntryContentExcerpt,
-} from "./diaryBookIncludePicker";
+} from "./diaryBookIncludePickerShared";
 
 describe("diaryBookIncludePicker", () => {
   it("journalEntryContentExcerpt trims and truncates", () => {

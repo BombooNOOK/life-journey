@@ -9,7 +9,7 @@ import {
   groupDiaryBookIncludePickerEntriesByMonth,
   type DiaryBookIncludePickerEntryDto,
   diaryBookIncludePickerDateLabel,
-} from "@/lib/journal/diaryBookIncludePicker";
+} from "@/lib/journal/diaryBookIncludePickerShared";
 import { parseFetchJsonResponse } from "@/lib/http/parseFetchJson";
 import { MoodOwlIcon } from "@/components/journal/MoodOwlIcon";
 import { getMoodMeta } from "@/lib/journal/meta";

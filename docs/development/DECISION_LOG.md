@@ -122,4 +122,21 @@ verified-auth ON でも LoginClient が legacy `/api/auth/session` の直後に 
 
 - companionWriting copy expectation / daily-number compositeImages — outside auth mission; not treated as 01-B3 blockers after auth-critical green
 
+## 2026-11-29 — MISSION 01-B3-FIX
+
+### Server/client boundary
+
+- DiaryBook client must not import server `diaryBookIncludePicker` (db/prisma)
+- Shared DTO/helpers in `diaryBookIncludePickerShared.ts`
+- AS writeTrace must not statically import ALS/`async_hooks`; register reader from `db.ts` bootstrap
+- Forbidden: webpack polyfill / fallback hide / disable trace / disable typecheck
+
+### Prior 2 failures attribution (reconfirmed)
+
+- `companionWriting/types.copy.test.ts` + `daily-number/compositeImages.test.ts` still fail; diff does not touch those paths → **existing**, not this regression; remain deferred
+
+### Deploy policy
+
+- One commit + one Preview push; Production untouched; no redeploy loop; ChatGPT connector for READY if Cursor cannot see deploy
+
 

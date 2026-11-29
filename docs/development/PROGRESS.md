@@ -1,5 +1,36 @@
 # Progress
 
+## MISSION 01-B3-FIX (2026-11-29)
+
+### Root cause
+
+Client `DiaryBookIncludeInBookMonthList` / `DiaryBookCreateForm` imported `@/lib/journal/diaryBookIncludePicker`, which imported `@/lib/db`, which pulled `accountSettingsWriteTrace` → static `accountSettingsWriteContext` → Node `async_hooks`. Webpack client compile failed on Preview (`dpl_6STcEs7…`).
+
+### Fix
+
+- Extract client-safe helpers/DTO to `diaryBookIncludePickerShared.ts`; server picker keeps Prisma loaders + re-exports
+- Client components import Shared only
+- Move ALS types to `accountSettingsWriteTraceTypes.ts`
+- `accountSettingsWriteTrace` registers context reader at runtime (wired from `db.ts`); no static import of context/`async_hooks`
+- Boundary regression tests in `serverClientBoundary.b3fix.test.ts`
+
+### Verification (local)
+
+- Required suites: **12 files / 67 tests PASS** (boundary, ALS context, writeTrace, DiaryBook, sync/evidence/outcome, resident B2/I39)
+- Prior 2 full-suite failures reconfirmed **unchanged** (companionWriting copy; daily-number composite) — **0 lines** of this diff touch those trees; existing expectation/pixel issues → deferred
+- tsc: **no new production-source errors**; ProcessEnv test-fixture strictness pre-existed at `2b56ca28` (stash baseline)
+- Local full build: **not run** (forbidden); final build = Vercel Git Preview
+
+### Disk
+
+Start ~10.38 → mid ~9.55 GiB (above 4 GiB floor)
+
+### Firebase SA
+
+Downloads/home SA json for preview: **not found** this session; `~/.ljd-preview-pm1-url` present. No key mutation.
+
+---
+
 ## MISSION 01-B3 (2026-11-29)
 
 ### Final safety review

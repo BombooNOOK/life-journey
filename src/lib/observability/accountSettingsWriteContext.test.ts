@@ -1,17 +1,28 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  getAccountSettingsWriteTraceContext,
   runWithAccountSettingsWriteTraceContext,
   runWithAccountSettingsWriteTraceContextAsync,
 } from "@/lib/observability/accountSettingsWriteContext";
 import {
   emitAccountSettingsWriteTrace,
+  registerAccountSettingsWriteTraceContextReader,
+  resetAccountSettingsWriteTraceContextReaderForTests,
   resetAccountSettingsWriteTraceWarningForTests,
 } from "@/lib/observability/accountSettingsWriteTrace";
 
-describe("accountSettingsWriteContext (01-B2)", () => {
-  it("isolates concurrent AsyncLocalStorage contexts", async () => {
+describe("accountSettingsWriteContext (01-B2 / 01-B3-FIX)", () => {
+  beforeEach(() => {
     resetAccountSettingsWriteTraceWarningForTests();
+    registerAccountSettingsWriteTraceContextReader(getAccountSettingsWriteTraceContext);
+  });
+
+  afterEach(() => {
+    resetAccountSettingsWriteTraceContextReaderForTests();
+  });
+
+  it("isolates concurrent AsyncLocalStorage contexts", async () => {
     const log = vi.fn();
     const env = {
       LJD_ACCOUNTSETTINGS_WRITE_TRACE: "YES",
@@ -56,7 +67,6 @@ describe("accountSettingsWriteContext (01-B2)", () => {
   });
 
   it("fills actorType / route / sourceHint when emit omits them", () => {
-    resetAccountSettingsWriteTraceWarningForTests();
     const log = vi.fn();
     runWithAccountSettingsWriteTraceContext(
       {

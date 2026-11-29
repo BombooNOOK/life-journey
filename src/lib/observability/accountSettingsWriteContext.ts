@@ -1,27 +1,18 @@
 /**
- * MISSION 01-B2 — Request-scoped attribution for AccountSettings write trace.
+ * MISSION 01-B2 / 01-B3-FIX — Request-scoped ALS attribution for AS write trace.
  *
- * Callers set actorType / route / correlationId / sourceHint while handling a
- * request so prisma extension traces are not always actorType=unknown.
+ * Server-only: imports Node `async_hooks`. Must never be imported from a module
+ * that client components pull into the browser bundle.
  *
+ * Wired into Prisma via registerAccountSettingsWriteTraceContextReader in db.ts.
  * Never stores raw email / UID / tokens.
  */
 
 import { AsyncLocalStorage } from "async_hooks";
 
-import type {
-  AccountSettingsActorType,
-} from "@/lib/observability/accountSettingsWriteTrace";
+import type { AccountSettingsWriteTraceContext } from "@/lib/observability/accountSettingsWriteTraceTypes";
 
-export type AccountSettingsWriteTraceContext = {
-  actorType?: AccountSettingsActorType;
-  /** Hashed later by emit — pass opaque actor key only when needed. */
-  actorValue?: string | null;
-  sourceHint?: string | null;
-  route?: string | null;
-  correlationId?: string | null;
-  reason?: string | null;
-};
+export type { AccountSettingsWriteTraceContext };
 
 const storage = new AsyncLocalStorage<AccountSettingsWriteTraceContext>();
 

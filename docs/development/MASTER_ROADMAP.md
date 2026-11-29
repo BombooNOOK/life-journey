@@ -14,7 +14,8 @@ Priority goal: 2027-01-01 までに、本人が安心して人生のあしあと
 | **01-B** | Preview 反映・検証準備 | deploy PASS A（ChatGPT） |
 | **01-B LIVE** | R1 verified session 実検証 | **HOLD**（証拠不足；解除しない） |
 | **01-B2** | session証明 + resident-card副作用 | CONDITIONAL PASS A |
-| **01-B3** | 最終検証・Preview反映 | in progress → FINAL REPORT |
+| **01-B3** | 最終検証・Preview反映 | pushed; Preview build ERROR → **01-B3-FIX** |
+| **01-B3-FIX** | Preview Build Recovery（async_hooks boundary） | push pending → DEPLOYMENT VERIFICATION |
 | 01-C | R1 残存認証経路・最終 CLOSE | not started |
 | 02 | AccountSettings 不明更新問題 | blocked / later |
 | 03 | Production P0 Identity 基盤安定化 | blocked / later |

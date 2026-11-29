@@ -8,7 +8,7 @@ import { DiaryBookIncludeInBookMonthList } from "@/components/journal/DiaryBookI
 import { OwlLoadingInline } from "@/components/ui/OwlLoadingInline";
 import { OwlLoadingPanel } from "@/components/ui/OwlLoadingPanel";
 import { parseFetchJsonResponse } from "@/lib/http/parseFetchJson";
-import type { DiaryBookIncludePickerEntryDto } from "@/lib/journal/diaryBookIncludePicker";
+import type { DiaryBookIncludePickerEntryDto } from "@/lib/journal/diaryBookIncludePickerShared";
 
 type Props = {
   bookId: string;

@@ -10,40 +10,56 @@
 
 import { createHash } from "crypto";
 
-import { getAccountSettingsWriteTraceContext } from "@/lib/observability/accountSettingsWriteContext";
+import type {
+  AccountSettingsActorType,
+  AccountSettingsSelectorType,
+  AccountSettingsWriteOp,
+  AccountSettingsWriteTraceContext,
+} from "@/lib/observability/accountSettingsWriteTraceTypes";
 
 export const ACCOUNTSETTINGS_WRITE_TRACE_FLAG =
   "LJD_ACCOUNTSETTINGS_WRITE_TRACE" as const;
 export const ACCOUNTSETTINGS_WRITE_TRACE_SALT_FLAG =
   "LJD_ACCOUNTSETTINGS_WRITE_TRACE_SALT" as const;
 
-export type AccountSettingsWriteOp =
-  | "create"
-  | "update"
-  | "upsert"
-  | "updateMany"
-  | "delete"
-  | "deleteMany"
-  | "raw_insert"
-  | "raw_update";
+export type {
+  AccountSettingsActorType,
+  AccountSettingsSelectorType,
+  AccountSettingsWriteOp,
+  AccountSettingsWriteTraceContext,
+} from "@/lib/observability/accountSettingsWriteTraceTypes";
 
-export type AccountSettingsSelectorType =
-  | "id"
-  | "email"
-  | "identityId"
-  | "stripeCustomerId"
-  | "memberNumber_null_scan"
-  | "normalized_email_dup"
-  | "compound"
-  | "unknown";
+/**
+ * ALS context reader is registered by server bootstrap (db.ts).
+ * This module must not statically import async_hooks / accountSettingsWriteContext
+ * so client-reachable graphs cannot pull Node-only modules into the browser bundle.
+ */
+type AccountSettingsWriteTraceContextReader = () =>
+  | AccountSettingsWriteTraceContext
+  | undefined;
 
-export type AccountSettingsActorType =
-  | "lj_user_email"
-  | "verified_uid"
-  | "admin_operator"
-  | "stripe_webhook"
-  | "system"
-  | "unknown";
+let contextReader: AccountSettingsWriteTraceContextReader | null = null;
+
+export function registerAccountSettingsWriteTraceContextReader(
+  reader: AccountSettingsWriteTraceContextReader,
+): void {
+  contextReader = reader;
+}
+
+/** Test helper — clear ALS reader between cases. */
+export function resetAccountSettingsWriteTraceContextReaderForTests(): void {
+  contextReader = null;
+}
+
+function readAccountSettingsWriteTraceContext():
+  | AccountSettingsWriteTraceContext
+  | undefined {
+  try {
+    return contextReader?.() ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export type AccountSettingsWriteTraceEvent = {
   event: "account_settings_write";
@@ -284,7 +300,7 @@ export function emitAccountSettingsWriteTrace(
       (env.VERCEL_GIT_COMMIT_SHA ?? env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? "")
         .trim() || null;
 
-    const ctx = getAccountSettingsWriteTraceContext();
+    const ctx = readAccountSettingsWriteTraceContext();
     const actorType = input.actorType ?? ctx?.actorType ?? "unknown";
     const actorValue = input.actorValue ?? ctx?.actorValue ?? null;
     const event: AccountSettingsWriteTraceEvent = {

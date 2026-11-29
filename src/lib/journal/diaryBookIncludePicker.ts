@@ -1,11 +1,13 @@
+/**
+ * Server-side DiaryBook include-picker loaders (Prisma).
+ * Client UI must import pure helpers from diaryBookIncludePickerShared.ts.
+ */
+
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { ashiatoEntryBodyLengthFlag } from "@/lib/journal/ashiatoEntryRender";
-import {
-  journalEntryLayoutLengthFlag,
-  type JournalContentLengthFlag,
-} from "@/lib/journal/contentFontMode";
+import { journalEntryLayoutLengthFlag } from "@/lib/journal/contentFontMode";
 import {
   journalEntryCreatedAtRangeForBookPeriod,
   parseDiaryBookDateRange,
@@ -15,63 +17,20 @@ import {
   hasDiaryBookTagScope,
   type DiaryBookTagScope,
 } from "@/lib/journal/diaryBookTagFilter";
-import { matchDiaryBookTagFilter, stripTagsFromContent } from "@/lib/journal/diaryTags";
-import { journalEntryDateToIsoDateInput } from "@/lib/journal/referenceDateParts";
+import { matchDiaryBookTagFilter } from "@/lib/journal/diaryTags";
+import {
+  journalEntryContentExcerpt,
+  type DiaryBookIncludePickerEntryDto,
+} from "@/lib/journal/diaryBookIncludePickerShared";
 
-export type DiaryBookIncludePickerEntryDto = {
-  id: string;
-  createdAt: string;
-  mood: string;
-  contentExcerpt: string;
-  hasPhoto: boolean;
-  includeInBook: boolean;
-  lengthFlag: JournalContentLengthFlag;
-};
-
-const EXCERPT_MAX = 36;
-
-export function journalEntryContentExcerpt(content: string, maxLen = EXCERPT_MAX): string {
-  const normalized = stripTagsFromContent(content).replace(/\s+/g, " ").trim();
-  if (!normalized) return "（本文なし）";
-  if (normalized.length <= maxLen) return normalized;
-  return `${normalized.slice(0, maxLen)}…`;
-}
-
-export function diaryBookIncludePickerMonthKey(createdAt: string | Date): string {
-  const iso = journalEntryDateToIsoDateInput(new Date(createdAt));
-  const [y, m] = iso.split("-");
-  return `${y}-${m}`;
-}
-
-export function diaryBookIncludePickerMonthLabel(monthKey: string): string {
-  const [y, m] = monthKey.split("-").map(Number);
-  return `${y}年${m}月`;
-}
-
-export function diaryBookIncludePickerDateLabel(createdAt: string | Date): string {
-  const iso = journalEntryDateToIsoDateInput(new Date(createdAt));
-  const [, m, d] = iso.split("-").map(Number);
-  return `${m}月${d}日`;
-}
-
-export function groupDiaryBookIncludePickerEntriesByMonth(
-  entries: DiaryBookIncludePickerEntryDto[],
-): { key: string; label: string; entries: DiaryBookIncludePickerEntryDto[] }[] {
-  const map = new Map<string, DiaryBookIncludePickerEntryDto[]>();
-  for (const entry of entries) {
-    const key = diaryBookIncludePickerMonthKey(entry.createdAt);
-    const bucket = map.get(key);
-    if (bucket) bucket.push(entry);
-    else map.set(key, [entry]);
-  }
-  return [...map.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, monthEntries]) => ({
-      key,
-      label: diaryBookIncludePickerMonthLabel(key),
-      entries: monthEntries,
-    }));
-}
+export type { DiaryBookIncludePickerEntryDto } from "@/lib/journal/diaryBookIncludePickerShared";
+export {
+  journalEntryContentExcerpt,
+  diaryBookIncludePickerMonthKey,
+  diaryBookIncludePickerMonthLabel,
+  diaryBookIncludePickerDateLabel,
+  groupDiaryBookIncludePickerEntriesByMonth,
+} from "@/lib/journal/diaryBookIncludePickerShared";
 
 type IncludePickerRow = {
   id: string;

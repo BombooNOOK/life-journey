@@ -1,20 +1,21 @@
-# CURRENT MISSION — 01-B3
+# CURRENT MISSION — 01-B3-FIX
 
-**Title:** 認証基盤の最終検証・Preview反映  
+**Title:** Preview Build Recovery（server/client boundary）  
 **Started:** 2026-11-29  
 **Branch:** `preview/x67-identity-safety`  
-**Base HEAD:** `96338991430cd7c27231484a9f4eee2a6f0e73f7`
+**Failed deploy:** `dpl_6STcEs7QL7yPWLER8n6EhdazYV9Z` @ `2b56ca28`  
+**Error:** `Module not found: Can't resolve 'async_hooks'` via DiaryBook client → picker → db → ALS context
 
 ## Prior
 
-- 01-B2 = CONDITIONAL PASS A（ChatGPT）
+- 01-B3 pushed; Preview cloud build ERROR
 - 01-B LIVE = HOLD（解除しない）
-- Disk resume ≥10.8 GiB
+- Production unchanged
 
 ## This mission
 
-Final safety review of 01-B2 + B3 hardenings → commit/push Preview once → await READY + next live contract.
+Keep 01-B2/B3 safety; stop `async_hooks` / ALS from entering browser bundle; one commit + one Preview push; no live login.
 
 ## Status
 
-See FINAL REPORT / PROGRESS.
+See PROGRESS / FINAL REPORT.

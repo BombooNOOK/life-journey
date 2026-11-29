@@ -7,7 +7,7 @@ import { useCallback, useState } from "react";
 import { DiaryBookIncludeInBookMonthList } from "@/components/journal/DiaryBookIncludeInBookMonthList";
 import { OwlLoadingInline } from "@/components/ui/OwlLoadingInline";
 import { parseFetchJsonResponse } from "@/lib/http/parseFetchJson";
-import type { DiaryBookIncludePickerEntryDto } from "@/lib/journal/diaryBookIncludePicker";
+import type { DiaryBookIncludePickerEntryDto } from "@/lib/journal/diaryBookIncludePickerShared";
 import { NO_INCLUDED_ENTRIES_IN_DIARY_BOOK_PERIOD_MESSAGE } from "@/lib/journal/diaryBookPeriod";
 
 type PreviewResponse = {

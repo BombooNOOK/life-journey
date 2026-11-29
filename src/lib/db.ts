@@ -1,10 +1,15 @@
 import { PrismaClient } from "@prisma/client";
 
+import { getAccountSettingsWriteTraceContext } from "@/lib/observability/accountSettingsWriteContext";
 import {
   isAccountSettingsWriteTraceEnabled,
+  registerAccountSettingsWriteTraceContextReader,
   tracePrismaAccountSettingsWrite,
   type AccountSettingsWriteOp,
 } from "@/lib/observability/accountSettingsWriteTrace";
+
+// Server bootstrap: wire ALS attribution without making writeTrace import async_hooks.
+registerAccountSettingsWriteTraceContextReader(getAccountSettingsWriteTraceContext);
 
 const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
 
