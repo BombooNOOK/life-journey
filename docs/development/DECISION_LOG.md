@@ -149,4 +149,13 @@ verified-auth ON でも LoginClient が legacy `/api/auth/session` の直後に 
 - Do not use webpack polyfill / disable ALS / npm install `server-only` this mission
 - Prior 2 suite failures remain deferred; paths untouched → not FIX2 regressions
 
+## 2026-11-29 — MISSION 01-B3-FIX3
+
+### Route Handler type contract
+
+- Next 15 rejects optional Request on exported handlers (`Request | undefined`)
+- Fix: required `Request`; update test fixtures — do not weaken handler types
+- Validate with `next typegen` + tsc against `.next/types/validator.ts`
+- Prior 2 full-suite failures: exist before this mission; 01-B2-or-earlier origin unproven → deferred
+
 

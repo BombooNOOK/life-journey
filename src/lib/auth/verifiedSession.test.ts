@@ -303,7 +303,11 @@ describe("/api/auth/session/verified route", () => {
   it("DELETE clears lj_session", async () => {
     process.env.LJD_VERIFIED_AUTH_SESSION_ENABLED = "YES";
     const { DELETE } = await import("@/app/api/auth/session/verified/route");
-    const res = await DELETE();
+    const res = await DELETE(
+      new Request("http://localhost/api/auth/session/verified", {
+        method: "DELETE",
+      }),
+    );
     expect(res.status).toBe(200);
     const setCookie = res.headers.get("set-cookie") ?? "";
     expect(setCookie).toContain("lj_session=");
@@ -322,7 +326,11 @@ describe("/api/auth/session/verified route", () => {
       email: "g@example.com",
     });
     const { GET } = await import("@/app/api/auth/session/verified/route");
-    const res = await GET();
+    const res = await GET(
+      new Request("http://localhost/api/auth/session/verified", {
+        method: "GET",
+      }),
+    );
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       authenticated: true,

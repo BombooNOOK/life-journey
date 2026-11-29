@@ -1,5 +1,40 @@
 # Progress
 
+## MISSION 01-B3-FIX3 (2026-11-29)
+
+### Root cause
+
+`GET(req?: Request)` / `DELETE(req?: Request)` on `/api/auth/session/verified` made the first arg `Request | undefined`. Next 15.5.15 route validator rejects that (`dpl_HZzD1fJ7…` @ `f2217d84`). async_hooks issue from FIX2 did not recur.
+
+### Fix
+
+- Require `req: Request` on GET/DELETE/POST; `correlationFromRequest(req: Request)`
+- Tests pass `new Request(...)` instead of calling with zero args
+- Did not weaken production handler types for test convenience
+
+### Signature review
+
+- Only optional-Request handlers in `src/app/**/route.ts` were verified GET/DELETE
+- outcome POST already `req: Request`
+- forest-resident-card GET/POST are zero-arg (valid; fewer params OK)
+
+### Framework type validation
+
+- `npx next typegen` → `.next/types/validator.ts` includes verified route
+- `tsc --noEmit` with `.next/types/**/*.ts` included: **no** errors on verified / outcome / forest-resident-card routes
+- Remaining tsc errors: pre-existing ProcessEnv / NODE_ENV test fixtures (53), not this change
+
+### Verification
+
+- verifiedSession + outcome + sync + ensureNav + resident B2/I39 + ALS/trace + FIX2 boundary + signature test: **PASS**
+- Local full build: not run
+
+### Disk
+
+~9.42–9.43 GiB free
+
+---
+
 ## MISSION 01-B3-FIX2 (2026-11-29)
 
 ### Root cause (remaining after FIX)

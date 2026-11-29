@@ -35,9 +35,9 @@ import {
 
 export const runtime = "nodejs";
 
-function correlationFromRequest(req?: Request): string {
+function correlationFromRequest(req: Request): string {
   const fromHeader = normalizeVerifiedSessionCorrelationId(
-    req?.headers?.get(VERIFIED_SESSION_CORRELATION_HEADER),
+    req.headers.get(VERIFIED_SESSION_CORRELATION_HEADER),
   );
   return fromHeader ?? createVerifiedSessionCorrelationId();
 }
@@ -50,7 +50,7 @@ function withCorrelation(
   return res;
 }
 
-export async function GET(req?: Request) {
+export async function GET(req: Request) {
   const correlationId = correlationFromRequest(req);
 
   if (!isVerifiedAuthSessionEnabled()) {
@@ -199,7 +199,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function DELETE(req?: Request) {
+export async function DELETE(req: Request) {
   const correlationId = correlationFromRequest(req);
 
   if (!isVerifiedAuthSessionEnabled()) {
