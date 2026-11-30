@@ -387,5 +387,88 @@ describe("syncVerifiedAuthSession controller", () => {
     );
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(controller.getState()).toBe("failed");
+    expect(controller.getLastFailure()?.stage).toBe("TOKEN_ACQUISITION");
+  });
+
+  it("01-B4: GET probe uses cache no-store and retries once before fail-closed", async () => {
+    let getCount = 0;
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/auth/session/verified/outcome") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") {
+        getCount += 1;
+        expect(init?.cache).toBe("no-store");
+        if (getCount === 1) {
+          return new Response(
+            JSON.stringify({ code: "OK", authenticated: false }),
+            { status: 200 },
+          );
+        }
+        return okAuthenticatedGet();
+      }
+      if (init?.method === "DELETE") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      return okSessionResponse("uid-a");
+    });
+    const controller = createVerifiedAuthSessionSyncController({
+      fetchImpl,
+      getAvailability: () => ({ allowed: true }),
+    });
+    await controller.handleAuthUser(mockUser("uid-a", async () => "tok"));
+    expect(getCount).toBe(2);
+    expect(controller.getState()).toBe("verified");
+  });
+
+  it("01-B4: persistent probe failure records SESSION_PROBE and clears cookie", async () => {
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/auth/session/verified/outcome") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") {
+        return new Response(
+          JSON.stringify({ code: "OK", authenticated: false }),
+          { status: 200 },
+        );
+      }
+      if (init?.method === "DELETE") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      return okSessionResponse("uid-a");
+    });
+    const controller = createVerifiedAuthSessionSyncController({
+      fetchImpl,
+      getAvailability: () => ({ allowed: true }),
+    });
+    await controller.handleAuthUser(mockUser("uid-a", async () => "tok"));
+    expect(controller.getState()).toBe("failed");
+    expect(controller.getLastFailure()?.stage).toBe("SESSION_PROBE");
+    const deletes = fetchImpl.mock.calls.filter((c) => c[1]?.method === "DELETE");
+    expect(deletes.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("01-B4: ensureVerifiedForProductEntry waits for newer generation", async () => {
+    let releaseSlow!: (value: string) => void;
+    const slowToken = new Promise<string>((r) => {
+      releaseSlow = r;
+    });
+    const fetchImpl = fetchSessionHappyPath("uid-a");
+    const controller = createVerifiedAuthSessionSyncController({
+      fetchImpl,
+      getAvailability: () => ({ allowed: true }),
+    });
+
+    const ensurePromise = controller.ensureVerifiedForProductEntry(
+      mockUser("uid-a", async () => slowToken),
+    );
+    await Promise.resolve();
+    const bg = controller.handleAuthUser(
+      mockUser("uid-a", async () => "tok-fast"),
+    );
+    releaseSlow("tok-slow");
+    const [ok] = await Promise.all([ensurePromise, bg]);
+    expect(ok).toBe(true);
+    expect(controller.getState()).toBe("verified");
   });
 });

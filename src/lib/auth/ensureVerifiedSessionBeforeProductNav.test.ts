@@ -166,4 +166,53 @@ describe("ensureVerifiedSessionBeforeProductNavigation", () => {
   it("user-facing failure message is stable", () => {
     expect(VERIFIED_SESSION_SYNC_FAILED_MESSAGE.length).toBeGreaterThan(10);
   });
+
+  it("01-B4: concurrent token refresh during CTA sync still reaches verified", async () => {
+    let releaseFirstToken!: (value: string) => void;
+    const firstToken = new Promise<string>((r) => {
+      releaseFirstToken = r;
+    });
+    let tokenCalls = 0;
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/auth/session/verified/outcome") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      if ((init?.method ?? "GET") === "GET") {
+        return new Response(
+          JSON.stringify({ code: "OK", authenticated: true }),
+          { status: 200 },
+        );
+      }
+      if (init?.method === "DELETE") {
+        return new Response(JSON.stringify({ code: "OK" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ code: "OK", uid: "uid-a" }), {
+        status: 200,
+      });
+    });
+    const controller = createVerifiedAuthSessionSyncController({
+      fetchImpl,
+      getAvailability: () => ({ allowed: true }),
+    });
+    const user = mockUser("uid-a", async () => {
+      tokenCalls += 1;
+      if (tokenCalls === 1) return firstToken;
+      return "tok-refresh";
+    });
+
+    const gatePromise = ensureVerifiedSessionBeforeProductNavigation(user, {
+      getAvailability: () => ({ allowed: true }),
+      getController: () => controller,
+    });
+    // Simulate onIdTokenChanged while CTA sync is waiting on getIdToken.
+    await Promise.resolve();
+    const background = controller.handleAuthUser(
+      mockUser("uid-a", async () => "tok-bg"),
+    );
+    releaseFirstToken("tok-cta");
+    const [result] = await Promise.all([gatePromise, background]);
+
+    expect(result).toEqual({ ok: true, mode: "verified" });
+    expect(controller.getState()).toBe("verified");
+  });
 });

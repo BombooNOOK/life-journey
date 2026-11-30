@@ -1,5 +1,31 @@
 # Progress
 
+## MISSION 01-B4 (2026-11-30)
+
+### Confirmed root cause
+
+Product-entry `ensureVerifiedSessionBeforeProductNavigation` awaited a single `handleAuthUser` generation. Concurrent `onIdTokenChanged` could supersede that generation so the CTA promise resolved while state was still `syncing`/`failed`, even if a newer generation later succeeded — matching live gate failure with Firebase token refresh (`lastRefresh` advanced, `/orders` blocked).
+
+Secondary hardening: GET session probe lacked `cache: "no-store"` and single retry after Set-Cookie.
+
+### Fix
+
+- `ensureVerifiedForProductEntry` + `whenIdle` (drain serial queue; one bounded retry)
+- Probe: `cache: "no-store"` + one 50ms retry
+- Safe client diagnostics: `verified_session_client_sync` stage/reason/correlation (no secrets)
+- Route `Cache-Control: no-store` on verified session responses
+
+### Verification
+
+- Auth sync / ensure / verified route / outcome / resident B2 / ALS / boundary: PASS
+- `next typegen` + tsc: no new prod-source / route-validator errors (pre-existing ProcessEnv test noise)
+
+### Disk
+
+~7.38 GiB
+
+---
+
 ## MISSION 01-B3-FIX3 (2026-11-29)
 
 ### Root cause

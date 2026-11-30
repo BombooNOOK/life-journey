@@ -47,6 +47,8 @@ function withCorrelation(
   correlationId: string,
 ): NextResponse {
   res.headers.set(VERIFIED_SESSION_CORRELATION_HEADER, correlationId);
+  // Auth probe must never be served from HTTP cache (client GET after POST).
+  res.headers.set("Cache-Control", "no-store");
   return res;
 }
 

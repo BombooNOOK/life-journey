@@ -158,4 +158,13 @@ verified-auth ON でも LoginClient が legacy `/api/auth/session` の直後に 
 - Validate with `next typegen` + tsc against `.next/types/validator.ts`
 - Prior 2 full-suite failures: exist before this mission; 01-B2-or-earlier origin unproven → deferred
 
+## 2026-11-30 — MISSION 01-B4
+
+### Verified session product-entry race
+
+- CTA must not treat a superseded sync generation as final failure
+- Drain controller queue (`whenIdle`) + bounded retry before fail-closed
+- Do not disable gate / skip UID match / skip session probe
+- Client sync diagnostics are observational only (not auth authority)
+
 

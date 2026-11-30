@@ -27,6 +27,22 @@ export type VerifiedAuthSessionClientState =
   | "failed"
   | "cleared";
 
+/** Safe client-side failure stage (no tokens / UIDs / cookies). */
+export type VerifiedSessionSyncFailureStage =
+  | "TOKEN_ACQUISITION"
+  | "POST_REQUEST"
+  | "POST_RESPONSE"
+  | "UID_MISMATCH"
+  | "SESSION_PROBE"
+  | "STALE_GENERATION"
+  | "UNKNOWN";
+
+export type VerifiedSessionSyncFailure = {
+  stage: VerifiedSessionSyncFailureStage;
+  reason: string;
+  correlationId: string | null;
+};
+
 export type VerifiedAuthSessionUser = {
   uid: string;
   getIdToken: (forceRefresh?: boolean) => Promise<string>;
@@ -45,9 +61,14 @@ const VERIFIED_SESSION_PATH = "/api/auth/session/verified";
 const VERIFIED_SESSION_OUTCOME_PATH = "/api/auth/session/verified/outcome";
 
 let sharedState: VerifiedAuthSessionClientState = "disabled";
+let sharedLastFailure: VerifiedSessionSyncFailure | null = null;
 
 export function getVerifiedAuthSessionClientState(): VerifiedAuthSessionClientState {
   return sharedState;
+}
+
+export function getVerifiedAuthSessionLastFailure(): VerifiedSessionSyncFailure | null {
+  return sharedLastFailure;
 }
 
 /** Test helper — reset module state between cases. */
@@ -55,10 +76,35 @@ export function resetVerifiedAuthSessionClientStateForTests(
   state: VerifiedAuthSessionClientState = "disabled",
 ): void {
   sharedState = state;
+  sharedLastFailure = null;
 }
 
 function setState(next: VerifiedAuthSessionClientState): void {
   sharedState = next;
+}
+
+function setFailure(
+  stage: VerifiedSessionSyncFailureStage,
+  reason: string,
+  correlationId: string | null = null,
+): void {
+  sharedLastFailure = { stage, reason, correlationId };
+  try {
+    console.info(
+      JSON.stringify({
+        event: "verified_session_client_sync",
+        stage,
+        reason,
+        correlationId,
+      }),
+    );
+  } catch {
+    /* diagnostics must not break auth */
+  }
+}
+
+function clearFailure(): void {
+  sharedLastFailure = null;
 }
 
 type PostVerifiedResult =
@@ -194,12 +240,48 @@ export function createVerifiedAuthSessionSyncController(
     }
   }
 
+  async function probeSessionUsable(
+    correlationId: string | null,
+  ): Promise<boolean> {
+    const headers: Record<string, string> = {};
+    if (correlationId) {
+      headers[VERIFIED_SESSION_CORRELATION_HEADER] = correlationId;
+    }
+    const attempt = async (): Promise<boolean> => {
+      const probe = await fetchImpl(VERIFIED_SESSION_PATH, {
+        method: "GET",
+        headers,
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!probe.ok) return false;
+      const probeBody = (await probe.json()) as { authenticated?: unknown };
+      return probeBody.authenticated === true;
+    };
+
+    try {
+      if (await attempt()) return true;
+    } catch {
+      /* retry below */
+    }
+    // Brief settle for Set-Cookie visibility after POST (same-origin).
+    await new Promise((r) => setTimeout(r, 50));
+    try {
+      return await attempt();
+    } catch {
+      return false;
+    }
+  }
+
   async function runForUser(
     user: VerifiedAuthSessionUser | null,
     myGen: number,
   ): Promise<void> {
     // Superseded while queued — do not POST/DELETE for stale events.
-    if (myGen !== generation) return;
+    if (myGen !== generation) {
+      setFailure("STALE_GENERATION", "superseded_before_start");
+      return;
+    }
 
     const availability = getAvailability();
     if (!availability.allowed) {
@@ -209,8 +291,12 @@ export function createVerifiedAuthSessionSyncController(
 
     if (!user) {
       setState("syncing");
+      clearFailure();
       const cleared = await deleteVerifiedSession();
-      if (myGen !== generation) return;
+      if (myGen !== generation) {
+        setFailure("STALE_GENERATION", "superseded_after_clear", cleared.correlationId);
+        return;
+      }
       await reportClientOutcome({
         correlationId: cleared.correlationId,
         uidMatch: null,
@@ -218,20 +304,34 @@ export function createVerifiedAuthSessionSyncController(
       });
       if (myGen !== generation) return;
       setState(cleared.ok ? "cleared" : "failed");
+      if (!cleared.ok) {
+        setFailure("POST_REQUEST", "clear_failed", cleared.correlationId);
+      } else {
+        clearFailure();
+      }
       return;
     }
 
     setState("syncing");
+    clearFailure();
     let idToken: string;
     try {
       idToken = await user.getIdToken();
     } catch {
-      if (myGen !== generation) return;
+      if (myGen !== generation) {
+        setFailure("STALE_GENERATION", "superseded_during_token");
+        return;
+      }
+      setFailure("TOKEN_ACQUISITION", "getIdToken_threw");
       setState("failed");
       return;
     }
-    if (myGen !== generation) return;
+    if (myGen !== generation) {
+      setFailure("STALE_GENERATION", "superseded_after_token");
+      return;
+    }
     if (!idToken) {
+      setFailure("TOKEN_ACQUISITION", "empty_token");
       setState("failed");
       return;
     }
@@ -247,7 +347,14 @@ export function createVerifiedAuthSessionSyncController(
         reason: "network",
       };
     }
-    if (myGen !== generation) return;
+    if (myGen !== generation) {
+      setFailure(
+        "STALE_GENERATION",
+        "superseded_after_post",
+        result.correlationId,
+      );
+      return;
+    }
     if (!result.ok) {
       // Fail closed: do not leave a previous actor's lj_session in place.
       try {
@@ -262,29 +369,30 @@ export function createVerifiedAuthSessionSyncController(
         outcome: result.reason === "uid_mismatch" ? "uid_mismatch" : "failed",
       });
       if (myGen !== generation) return;
+      if (result.reason === "uid_mismatch") {
+        setFailure("UID_MISMATCH", "response_uid_mismatch", result.correlationId);
+      } else if (result.reason === "network") {
+        setFailure("POST_REQUEST", "network", result.correlationId);
+      } else if (result.reason === "parse") {
+        setFailure("POST_RESPONSE", "malformed_json", result.correlationId);
+      } else {
+        setFailure("POST_RESPONSE", "http_error", result.correlationId);
+      }
       setState("failed");
       return;
     }
 
     // Fact 4 (01-B3): follow-up GET must show authenticated session usable.
     // Client uidMatch alone is not treated as server auth success.
-    let sessionUsable = false;
-    try {
-      const probe = await fetchImpl(VERIFIED_SESSION_PATH, {
-        method: "GET",
-        headers: result.correlationId
-          ? { [VERIFIED_SESSION_CORRELATION_HEADER]: result.correlationId }
-          : {},
-        credentials: "same-origin",
-      });
-      if (probe.ok) {
-        const probeBody = (await probe.json()) as { authenticated?: unknown };
-        sessionUsable = probeBody.authenticated === true;
-      }
-    } catch {
-      sessionUsable = false;
+    const sessionUsable = await probeSessionUsable(result.correlationId);
+    if (myGen !== generation) {
+      setFailure(
+        "STALE_GENERATION",
+        "superseded_after_probe",
+        result.correlationId,
+      );
+      return;
     }
-    if (myGen !== generation) return;
 
     if (!sessionUsable) {
       try {
@@ -299,6 +407,7 @@ export function createVerifiedAuthSessionSyncController(
         outcome: "failed",
       });
       if (myGen !== generation) return;
+      setFailure("SESSION_PROBE", "authenticated_false", result.correlationId);
       setState("failed");
       return;
     }
@@ -308,7 +417,15 @@ export function createVerifiedAuthSessionSyncController(
       uidMatch: true,
       outcome: "verified",
     });
-    if (myGen !== generation) return;
+    if (myGen !== generation) {
+      setFailure(
+        "STALE_GENERATION",
+        "superseded_after_verified_report",
+        result.correlationId,
+      );
+      return;
+    }
+    clearFailure();
     setState("verified");
   }
 
@@ -326,6 +443,34 @@ export function createVerifiedAuthSessionSyncController(
     return job;
   }
 
+  /** Resolve when the serial sync queue has drained (incl. newer generations). */
+  function whenIdle(): Promise<void> {
+    return chain.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+
+  /**
+   * Product-entry path: run sync, wait for concurrent token-refresh work to
+   * finish, then require verified. One bounded retry if still not verified.
+   */
+  async function ensureVerifiedForProductEntry(
+    user: VerifiedAuthSessionUser,
+  ): Promise<boolean> {
+    await handleAuthUser(user);
+    await whenIdle();
+    if (getState() === "verified") return true;
+
+    await handleAuthUser(user);
+    await whenIdle();
+    return getState() === "verified";
+  }
+
+  function getState(): VerifiedAuthSessionClientState {
+    return sharedState;
+  }
+
   /**
    * Best-effort clear that must not block legacy logout.
    * Failure → state "failed" (not silent success).
@@ -337,7 +482,10 @@ export function createVerifiedAuthSessionSyncController(
   return {
     handleAuthUser,
     clearAfterLegacySignOut,
-    getState: () => sharedState,
+    whenIdle,
+    ensureVerifiedForProductEntry,
+    getState,
+    getLastFailure: () => sharedLastFailure,
   };
 }
 

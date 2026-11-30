@@ -1,20 +1,19 @@
-# CURRENT MISSION — 01-B3-FIX3
+# CURRENT MISSION — 01-B4
 
-**Title:** Next.js Route Handler Type Recovery  
-**Started:** 2026-11-29  
+**Title:** Verified Session Root Cause & Recovery  
+**Started:** 2026-11-30  
 **Branch:** `preview/x67-identity-safety`  
-**Failed deploy:** `dpl_HZzD1fJ7eksk5Vuv5ry1if5t8KvN` @ `f2217d84`  
-**Error:** Route invalid GET export — `Request | undefined` (optional `req?`) on `/api/auth/session/verified`
+**Base HEAD:** `9b80c194300421677d504ca83616ff37dc9840e2`
 
 ## Prior
 
-- 01-B3-FIX2 = HOLD（async_hooks cleared; Next route type failed）
-- 01-B LIVE = HOLD（解除しない）
-- Production unchanged
+- CONTROLLED PRODUCT ENTRY = FAIL (fail-closed) / gate message shown
+- 01-B LIVE HOLD 継続
+- Runtime logs UNKNOWN (connector)
 
 ## This mission
 
-Restore Next 15 Route Handler type contract; keep auth/safety/observability; one commit + one Preview push; no live login.
+Identify why product-entry verified sync fails for a correct password user; minimal safe fix + diagnostics; one Preview push. No live login / CTA / 01-C.
 
 ## Status
 

@@ -64,15 +64,15 @@ export async function ensureVerifiedSessionBeforeProductNavigation(
     getVerifiedAuthSessionSyncController(deps.syncDeps);
 
   try {
-    await controller.handleAuthUser(user);
+    // Wait for concurrent onIdTokenChanged generations to settle so a
+    // superseded CTA sync does not fail-closed while a newer sync succeeds.
+    const ok = await controller.ensureVerifiedForProductEntry(user);
+    return ok
+      ? { ok: true, mode: "verified" }
+      : { ok: false, mode: "failed" };
   } catch {
     return { ok: false, mode: "failed" };
   }
-
-  if (controller.getState() === "verified") {
-    return { ok: true, mode: "verified" };
-  }
-  return { ok: false, mode: "failed" };
 }
 
 /** User-facing copy when verified-session sync fails before product entry. */

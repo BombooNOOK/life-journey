@@ -17,7 +17,9 @@ Priority goal: 2027-01-01 までに、本人が安心して人生のあしあと
 | **01-B3** | 最終検証・Preview反映 | pushed; Preview build ERROR → **01-B3-FIX** |
 | **01-B3-FIX** | Preview Build Recovery（async_hooks boundary） | HOLD（Period 経路残存）→ **01-B3-FIX2** |
 | **01-B3-FIX2** | Server/Client boundary comprehensive fix | HOLD（route type）→ **01-B3-FIX3** |
-| **01-B3-FIX3** | Next.js Route Handler type recovery | push pending → DEPLOYMENT VERIFICATION |
+| **01-B3-FIX3** | Next.js Route Handler type recovery | PASS A (Preview build) |
+| **01-B LIVE RETEST** | R1 product entry | FAIL gate / HOLD → **01-B4** |
+| **01-B4** | Verified session root cause & recovery | push pending → DEPLOYMENT VERIFICATION |
 | 01-C | R1 残存認証経路・最終 CLOSE | not started |
 | 02 | AccountSettings 不明更新問題 | blocked / later |
 | 03 | Production P0 Identity 基盤安定化 | blocked / later |
